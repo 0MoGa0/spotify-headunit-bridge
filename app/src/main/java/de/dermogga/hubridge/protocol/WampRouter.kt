@@ -33,6 +33,13 @@ class WampRouter(
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "wamp") }
     private val pendingTopics = HashSet<String>()
 
+    /** Slow calls (network/App Remote) run here so they never block buttons and polling. */
+    private val slowExec = Executors.newSingleThreadExecutor { r -> Thread(r, "wamp-slow") }
+    private val slowProcedures = setOf(
+        "get_image", "get_thumbnail_image", "get_recommended_root_items", "get_children_of_item",
+        "play_item", "play_uri", "play_spotify_uri", "set_saved", "start_radio",
+    )
+
     private var authenticated = false
     private var nextSubId = 1L
     private var nextPubId = 1L
@@ -47,6 +54,7 @@ class WampRouter(
                 backend.onHeadUnitDisconnected()
             }
             exec.shutdown()
+            slowExec.shutdownNow()
         }
         // Coalesce bursts (Spotify sends several updates per change): one event per topic per 100 ms.
         backend.onTopicChanged = { topic ->
@@ -161,8 +169,17 @@ class WampRouter(
         val kwargs = msg.getOrNull(5) as? Map<String, Any?>
             ?: (msg.getOrNull(4) as? List<*>)?.firstOrNull() as? Map<String, Any?>
             ?: emptyMap()
+        val short = proc.removePrefix(PREFIX)
+        if (short in slowProcedures) {
+            slowExec.execute { runCall(reqId, proc, short, kwargs) }
+        } else {
+            runCall(reqId, proc, short, kwargs)
+        }
+    }
+
+    private fun runCall(reqId: Long, proc: String, short: String, kwargs: Map<String, Any?>) {
         try {
-            val result = backend.call(proc.removePrefix(PREFIX), kwargs)
+            val result = backend.call(short, kwargs)
             send(RESULT, reqId, emptyMap<String, Any>(), result)
         } catch (e: UnsupportedCall) {
             send(ERROR, CALL, reqId, emptyMap<String, Any>(), "wamp.error.no_such_procedure")

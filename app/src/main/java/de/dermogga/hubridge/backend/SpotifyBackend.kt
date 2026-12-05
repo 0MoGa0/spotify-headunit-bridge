@@ -495,10 +495,34 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         "uri" to (i.uri ?: i.id),
     )
 
+    /**
+     * The head unit expects exactly the four root entries Spotify 8.6.98 sent (see capture);
+     * with App Remote's home sections it re-requested the root in a loop and hung.
+     */
+    private fun fixedRoot(): Map<String, Any?> {
+        fun root(id: String, title: String, icon: String, offline: Boolean) = linkedMapOf(
+            "available_offline" to offline,
+            "has_children" to true,
+            "id" to id,
+            "image_id" to "android.resource://com.spotify.music/drawable/$icon",
+            "metadata" to emptyMap<String, Any>(),
+            "playable" to false,
+            "subtitle" to "",
+            "title" to title,
+            "uri" to id,
+        )
+        return listResult(
+            listOf(
+                root("com.spotify.inter-app.home", "Start", "ic_eis_home", false),
+                root("com.spotify.recently-played", "Zuletzt gespielt", "ic_eis_recently_played", false),
+                root("com.spotify.your-library", "Bibliothek", "ic_eis_your_library", true),
+                root("com.spotify.browse", "Browse", "ic_eis_browse", false),
+            ), 0, 4
+        )
+    }
+
     private fun browseRoot(): Map<String, Any?> {
-        remote.recommended()?.let { r ->
-            return listResult(r.items.orEmpty().map(::remoteItemMap), 0, 50)
-        }
+        if (remote.ensure() != null) return fixedRoot()
         val root = browser.root() ?: return unavailable()
         val items = browser.children(root) ?: return unavailable()
         return listResult(items.map(::itemMap), 0, 50)
@@ -515,6 +539,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
                 "offset" to offset,
                 "total" to r.total,
             )
+        }
+        if (parent == "com.spotify.inter-app.home") {
+            // App Remote may not know the old head-unit id: show Spotify's home sections instead.
+            remote.recommended()?.let { r -> return listResult(r.items.orEmpty().map(::remoteItemMap), offset, limit) }
         }
         val items = browser.children(parent) ?: return unavailable()
         return listResult(items.map(::itemMap), offset, limit)
