@@ -533,11 +533,16 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         val offset = (args["offset"] as? Number)?.toInt() ?: 0
         val limit = (args["limit"] as? Number)?.toInt() ?: 30
         remote.children(parent, limit, offset)?.let { r ->
+            val items = r.items.orEmpty()
+            // Spotify sometimes reports a larger total than it delivers (filtered items). The head
+            // unit then re-requests the missing offset forever, so trust the items, not the total.
+            val total = if (items.size < limit) offset + items.size else maxOf(r.total, offset + items.size)
+            if (total != r.total) log("Browse: $parent total ${r.total} → $total (offset $offset, ${items.size} items)")
             return linkedMapOf(
-                "items" to r.items.orEmpty().map(::remoteItemMap),
+                "items" to items.map(::remoteItemMap),
                 "limit" to limit,
                 "offset" to offset,
-                "total" to r.total,
+                "total" to total,
             )
         }
         if (parent == "com.spotify.inter-app.home") {
