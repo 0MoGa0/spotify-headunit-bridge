@@ -42,6 +42,11 @@ class BridgeService : Service() {
         var running = false
             private set
 
+        /** Name of the connected head unit, null if none. */
+        @Volatile
+        var headUnit: String? = null
+            private set
+
         private fun prefs(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
         /** "Enabled" = the user wants the bridge running; autostart triggers respect this. */
@@ -96,6 +101,7 @@ class BridgeService : Service() {
     override fun onDestroy() {
         stopping = true
         running = false
+        headUnit = null
         try { serverSocket?.close() } catch (_: IOException) {}
         acceptThread = null
         for (l in activeLinks) l.close()
@@ -128,7 +134,8 @@ class BridgeService : Service() {
                     val socket = serverSocket!!.accept()
                     val dev = socket.remoteDevice
                     AppLog.log("RFCOMM connection from ${dev.name ?: "?"}")
-                    updateNotification("Verbunden mit ${dev.name ?: "Head Unit"}")
+                    headUnit = dev.name ?: "Head Unit"
+                    updateNotification("Verbunden mit $headUnit")
                     val link = FramedLink(socket.inputStream, socket.outputStream, AppLog::log)
                     val router = WampRouter(link, backend!!, AppLog::log)
                     activeLinks += link
@@ -136,6 +143,7 @@ class BridgeService : Service() {
                     val routerOnClosed = link.onClosed
                     link.onClosed = {
                         activeLinks -= link
+                        if (activeLinks.isEmpty()) headUnit = null
                         routerOnClosed?.invoke()
                         try { socket.close() } catch (_: IOException) {}
                         if (!stopping) updateNotification("Wartet auf Head Unit …")

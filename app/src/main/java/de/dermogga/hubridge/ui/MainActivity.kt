@@ -1,118 +1,115 @@
 package de.dermogga.hubridge.ui
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
 import android.net.Uri
-import android.os.PowerManager
-import android.widget.CheckBox
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.spotify.sdk.android.auth.AuthorizationClient
 import com.spotify.sdk.android.auth.AuthorizationRequest
 import com.spotify.sdk.android.auth.AuthorizationResponse
 import de.dermogga.hubridge.backend.SpotifyRemote
 import de.dermogga.hubridge.service.AppLog
 import de.dermogga.hubridge.service.BridgeService
+import kotlinx.coroutines.delay
 
-/** Minimal debug UI: permissions, start/stop, live log. */
-class MainActivity : Activity() {
+/** Snapshot of everything the UI shows; refreshed every second (settings change outside the app). */
+data class AppState(
+    val running: Boolean = false,
+    val enabled: Boolean = false,
+    val headUnit: String? = null,
+    val runtimePermissions: Boolean = false,
+    val notificationAccess: Boolean = false,
+    val spotifyInstalled: Boolean = false,
+    val spotifyAuthorized: Boolean = false,
+    val overlay: Boolean = false,
+    val battery: Boolean = false,
+    val fakeData: Boolean = false,
+    val setupDone: Boolean = false,
+    val version: String = "",
+    val logPath: String? = null,
+)
 
-    private lateinit var status: TextView
-    private lateinit var logView: TextView
-    private lateinit var scroll: ScrollView
+/** Everything the UI can ask the activity to do. */
+interface Actions {
+    fun requestRuntimePermissions()
+    fun openNotificationAccess()
+    fun authorizeSpotify()
+    fun openOverlaySettings()
+    fun requestBatteryExemption()
+    fun setBridgeEnabled(on: Boolean)
+    fun setFakeData(on: Boolean)
+    fun finishSetup()
+    fun restartSetup()
+}
+
+class MainActivity : ComponentActivity(), Actions {
+
+    private var state by mutableStateOf(AppState())
+    private val log = mutableStateListOf<String>()
+    private var authMessage by mutableStateOf<String?>(null)
+    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+
+    private val authLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            val resp = AuthorizationClient.getResponse(r.resultCode, r.data)
+            when (resp.type) {
+                AuthorizationResponse.Type.TOKEN -> {
+                    AppLog.log("Spotify authorization OK, testing App Remote …")
+                    authMessage = "Verbindung wird geprüft …"
+                    SpotifyRemote.authorize(this) { ok, msg ->
+                        AppLog.log((if (ok) "OK: " else "App Remote Fehler: ") + msg)
+                        runOnUiThread { authMessage = if (ok) null else msg; refresh() }
+                    }
+                }
+                AuthorizationResponse.Type.ERROR -> {
+                    AppLog.log("Spotify authorization error: ${resp.error}")
+                    authMessage = "Fehler: ${resp.error}"
+                }
+                else -> authMessage = null
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         AppLog.init(this)
-
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        status = TextView(this).apply { textSize = 16f }
-        val start = Button(this).apply { text = "Bridge starten"; setOnClickListener { startBridge() } }
-        val stop = Button(this).apply {
-            text = "Stoppen"
-            setOnClickListener { BridgeService.stop(this@MainActivity); updateStatus() }
-        }
-        val access = Button(this).apply {
-            text = "Benachrichtigungszugriff"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        }
-        val authorize = Button(this).apply {
-            text = "Mit Spotify verbinden"
-            setOnClickListener {
-                AppLog.log("Requesting Spotify authorization …")
-                val req = AuthorizationRequest.Builder(
-                    SpotifyRemote.CLIENT_ID, AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI
-                ).setScopes(arrayOf("app-remote-control")).build()
-                AuthorizationClient.openLoginActivity(this@MainActivity, REQ_AUTH, req)
+        refresh()
+        setContent {
+            LaunchedEffect(Unit) {
+                while (true) { delay(1000); refresh() }
+            }
+            HubTheme {
+                if (state.setupDone) HomeScreen(state, log, this) else SetupWizard(state, authMessage, this)
             }
         }
-        val battery = Button(this).apply {
-            text = "Akku-Optimierung aus"
-            setOnClickListener {
-                @Suppress("BatteryLife") // needed: the bridge must survive in the background all day
-                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-            }
-        }
-        val overlay = Button(this).apply {
-            text = "Spotify öffnen erlauben"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            }
-        }
-        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
-        val fake = CheckBox(this).apply {
-            text = "Testdaten statt Spotify (nach Stop/Start aktiv)"
-            isChecked = prefs.getBoolean("use_fake", false)
-            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("use_fake", on).apply() }
-        }
-        logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
-        scroll = ScrollView(this).apply { addView(logView) }
-
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(start); addView(stop)
-        }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 2, pad, pad)
-            addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(access); addView(authorize)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(battery); addView(overlay)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(fake, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        }
-        setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
-        logView.text = AppLog.snapshot().joinToString("\n")
-        scrollToEnd()
+        log.clear(); log.addAll(AppLog.snapshot().takeLast(LOG_LINES))
         AppLog.listener = { line ->
             runOnUiThread {
-                logView.append("\n" + line)
-                scrollToEnd()
-                updateStatus()
+                log.add(line)
+                if (log.size > LOG_LINES) log.removeRange(0, log.size - LOG_LINES)
             }
         }
-        updateStatus()
+        refresh()
     }
 
     override fun onPause() {
@@ -120,66 +117,94 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    private fun scrollToEnd() = scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
-
-    private fun updateStatus() {
-        status.text = (if (BridgeService.running) "Läuft" else "Gestoppt") +
-            (if (BridgeService.isEnabled(this)) " (Autostart an)" else "") +
-            "\nBenachrichtigungszugriff: " + (if (hasNotificationAccess()) "ja" else "NEIN – für Spotify nötig") +
-            "\nÜber anderen Apps einblenden: " + (if (Settings.canDrawOverlays(this)) "ja" else "NEIN – Spotify kann nicht automatisch starten") +
-            "\nAkku-Optimierung: " + (if (ignoresBatteryOptimizations()) "aus (gut)" else "AN – Android kann die Bridge beenden") +
-            (AppLog.file?.let { "\nLog: ${it.absolutePath}" } ?: "")
+    private fun refresh() {
+        state = AppState(
+            running = BridgeService.running,
+            enabled = BridgeService.isEnabled(this),
+            headUnit = BridgeService.headUnit,
+            runtimePermissions = missingPermissions().isEmpty(),
+            notificationAccess = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+                ?.contains(packageName) == true,
+            spotifyInstalled = packageManager.getLaunchIntentForPackage(SPOTIFY) != null,
+            spotifyAuthorized = SpotifyRemote.isAuthorized(this),
+            overlay = Settings.canDrawOverlays(this),
+            battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+            fakeData = prefs.getBoolean("use_fake", false),
+            setupDone = prefs.getBoolean("setup_done", false),
+            version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
+            logPath = AppLog.file?.absolutePath,
+        )
     }
 
-    private fun ignoresBatteryOptimizations(): Boolean =
-        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-
-    private fun hasNotificationAccess(): Boolean =
-        Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
-
-    private fun neededPermissions(): List<String> {
+    private fun missingPermissions(): List<String> {
         val p = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 31) p += Manifest.permission.BLUETOOTH_CONNECT
         if (Build.VERSION.SDK_INT >= 33) p += Manifest.permission.POST_NOTIFICATIONS
         return p.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     }
 
-    private fun startBridge() {
-        val missing = neededPermissions()
-        if (missing.isNotEmpty()) {
-            requestPermissions(missing.toTypedArray(), 1)
+    // ------------------------------------------------------------------ Actions
+
+    override fun requestRuntimePermissions() {
+        val missing = missingPermissions()
+        if (missing.isEmpty()) return
+        // After two denials Android stops showing the dialog: send the user to the app settings.
+        if (missing.any { prefs.getInt("denied_$it", 0) >= 2 }) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             return
         }
-        BridgeService.start(this)
-        updateStatus()
+        missing.forEach { prefs.edit().putInt("denied_$it", prefs.getInt("denied_$it", 0) + 1).apply() }
+        permissionLauncher.launch(missing.toTypedArray())
     }
 
-    @Deprecated("Activity result API of the Spotify auth SDK")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_AUTH) return
-        val resp = AuthorizationClient.getResponse(resultCode, data)
-        when (resp.type) {
-            AuthorizationResponse.Type.TOKEN -> {
-                AppLog.log("Spotify authorization OK, testing App Remote …")
-                SpotifyRemote.authorize(this) { ok, msg -> AppLog.log((if (ok) "OK: " else "App Remote Fehler: ") + msg) }
-            }
-            AuthorizationResponse.Type.ERROR -> AppLog.log("Spotify authorization error: ${resp.error}")
-            else -> AppLog.log("Spotify authorization: ${resp.type}")
-        }
+    override fun openNotificationAccess() =
+        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
+    override fun authorizeSpotify() {
+        AppLog.log("Requesting Spotify authorization …")
+        authMessage = null
+        val req = AuthorizationRequest.Builder(
+            SpotifyRemote.CLIENT_ID, AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI
+        ).setScopes(arrayOf("app-remote-control")).build()
+        authLauncher.launch(AuthorizationClient.createLoginActivityIntent(this, req))
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            AppLog.log("Bluetooth permission denied; cannot start")
-            return
+    override fun openOverlaySettings() =
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+
+    override fun requestBatteryExemption() {
+        @Suppress("BatteryLife") // the bridge has to run in the background all day
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    override fun setBridgeEnabled(on: Boolean) {
+        if (on) {
+            if (missingPermissions().isNotEmpty()) { requestRuntimePermissions(); return }
+            BridgeService.start(this)
+        } else {
+            BridgeService.stop(this)
         }
-        BridgeService.start(this)
-        updateStatus()
+        refresh()
+    }
+
+    override fun setFakeData(on: Boolean) {
+        prefs.edit().putBoolean("use_fake", on).apply()
+        if (BridgeService.running) { BridgeService.stop(this); BridgeService.start(this) }
+        refresh()
+    }
+
+    override fun finishSetup() {
+        prefs.edit().putBoolean("setup_done", true).apply()
+        setBridgeEnabled(true)
+    }
+
+    override fun restartSetup() {
+        prefs.edit().putBoolean("setup_done", false).apply()
+        refresh()
     }
 
     private companion object {
-        const val REQ_AUTH = 1337
+        const val SPOTIFY = "com.spotify.music"
+        const val LOG_LINES = 300
     }
 }

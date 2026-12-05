@@ -17,5 +17,6 @@ License: GPL-3.0, see [LICENSE](LICENSE).
 
 ```sh
 tools/fetch_spotify_sdk.sh   # Spotify App Remote + Auth SDK (Apache-2.0) into app/libs/
+sdkmanager "platforms;android-37.2"   # compile SDK required by Jetpack Compose
 ./gradlew assembleDebug
 ```

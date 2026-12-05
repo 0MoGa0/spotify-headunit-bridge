@@ -34,11 +34,17 @@ class SpotifyRemote(context: Context, private val log: (String) -> Unit) {
             .showAuthView(showAuth)
             .build()
 
+        private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        /** Whether the user completed the Spotify authorization (cleared if Spotify rejects us). */
+        fun isAuthorized(c: Context) = prefs(c).getBoolean("spotify_authorized", false)
+
         /** Interactive first-time authorization; call from an Activity. */
         fun authorize(activity: Context, done: (Boolean, String) -> Unit) {
             SpotifyAppRemote.connect(activity, params(true), object : Connector.ConnectionListener {
                 override fun onConnected(remote: SpotifyAppRemote) {
                     SpotifyAppRemote.disconnect(remote)
+                    prefs(activity).edit().putBoolean("spotify_authorized", true).apply()
                     done(true, "Spotify-Verbindung erlaubt")
                 }
                 override fun onFailure(t: Throwable) = done(false, "${t.javaClass.simpleName}: ${t.message}")
@@ -76,6 +82,8 @@ class SpotifyRemote(context: Context, private val log: (String) -> Unit) {
                 override fun onFailure(t: Throwable) {
                     lastError = "${t.javaClass.simpleName}: ${t.message}"
                     log("App Remote: connection failed: $lastError")
+                    if (t.javaClass.simpleName == "UserNotAuthorizedException")
+                        prefs(appContext).edit().putBoolean("spotify_authorized", false).apply()
                     latch.countDown()
                 }
             })
