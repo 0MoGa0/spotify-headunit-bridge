@@ -15,6 +15,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import de.dermogga.hubridge.backend.SpotifyRemote
 import de.dermogga.hubridge.service.AppLog
 import de.dermogga.hubridge.service.BridgeService
@@ -45,9 +48,10 @@ class MainActivity : Activity() {
             text = "Mit Spotify verbinden"
             setOnClickListener {
                 AppLog.log("Requesting Spotify authorization …")
-                SpotifyRemote.authorize(this@MainActivity) { ok, msg ->
-                    AppLog.log((if (ok) "OK: " else "Fehler: ") + msg)
-                }
+                val req = AuthorizationRequest.Builder(
+                    SpotifyRemote.CLIENT_ID, AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI
+                ).setScopes(arrayOf("app-remote-control")).build()
+                AuthorizationClient.openLoginActivity(this@MainActivity, REQ_AUTH, req)
             }
         }
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
@@ -125,6 +129,21 @@ class MainActivity : Activity() {
         updateStatus()
     }
 
+    @Deprecated("Activity result API of the Spotify auth SDK")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_AUTH) return
+        val resp = AuthorizationClient.getResponse(resultCode, data)
+        when (resp.type) {
+            AuthorizationResponse.Type.TOKEN -> {
+                AppLog.log("Spotify authorization OK, testing App Remote …")
+                SpotifyRemote.authorize(this) { ok, msg -> AppLog.log((if (ok) "OK: " else "App Remote Fehler: ") + msg) }
+            }
+            AuthorizationResponse.Type.ERROR -> AppLog.log("Spotify authorization error: ${resp.error}")
+            else -> AppLog.log("Spotify authorization: ${resp.type}")
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
@@ -133,5 +152,9 @@ class MainActivity : Activity() {
         }
         BridgeService.start(this)
         updateStatus()
+    }
+
+    private companion object {
+        const val REQ_AUTH = 1337
     }
 }
