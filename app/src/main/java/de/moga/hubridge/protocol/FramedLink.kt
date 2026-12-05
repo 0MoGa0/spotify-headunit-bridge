@@ -44,6 +44,7 @@ class FramedLink(
         if (closed) return
         exec.execute {
             queue.addLast(payload)
+            if (queue.size >= 10 && queue.size % 10 == 0) log("TX queue backlog: ${queue.size} messages waiting")
             if (inFlight == null) sendNext()
         }
     }
