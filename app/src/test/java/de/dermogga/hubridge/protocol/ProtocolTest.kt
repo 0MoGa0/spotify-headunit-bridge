@@ -80,4 +80,16 @@ class ProtocolTest {
             assertTrue(data > 20)
         }
     }
+
+    @Test
+    fun concurrentCloseRunsOnClosedOnceAndSendAfterCloseIsSafe() {
+        val input = java.io.PipedInputStream(java.io.PipedOutputStream())
+        val link = FramedLink(input, java.io.ByteArrayOutputStream()) { }
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        link.onClosed = { calls.incrementAndGet() }
+        val threads = (1..8).map { Thread { link.close() } }
+        threads.forEach { it.start() }; threads.forEach { it.join() }
+        link.send(byteArrayOf(1, 2, 3))   // must not throw
+        assertEquals(1, calls.get())
+    }
 }

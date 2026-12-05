@@ -29,6 +29,11 @@ object AppLog {
         val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         file = File(dir, "bridge_$name.txt")
         writer = try { FileWriter(file, true) } catch (_: Exception) { null }
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            log("CRASH in thread ${t.name}: ${Log.getStackTraceString(e)}")
+            previous?.uncaughtException(t, e)
+        }
     }
 
     @Synchronized

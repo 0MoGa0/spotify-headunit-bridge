@@ -33,8 +33,13 @@ class FramedLink(
     private var lastRxSeq = -1
     private var lastRxPayload: ByteArray? = null
 
-    @Volatile
-    private var closed = false
+    private val closedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val closed get() = closedFlag.get()
+
+    /** Executor calls after close() must not throw (they would kill the calling thread/app). */
+    private fun post(r: () -> Unit) {
+        try { exec.execute(r) } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
 
     fun start() {
         thread(name = "rfcomm-rx", isDaemon = true) { readLoop() }
@@ -42,7 +47,7 @@ class FramedLink(
 
     fun send(payload: ByteArray) {
         if (closed) return
-        exec.execute {
+        post {
             queue.addLast(payload)
             if (queue.size >= 10 && queue.size % 10 == 0) log("TX queue backlog: ${queue.size} messages waiting")
             if (inFlight == null) sendNext()
@@ -50,8 +55,7 @@ class FramedLink(
     }
 
     fun close() {
-        if (closed) return
-        closed = true
+        if (!closedFlag.compareAndSet(false, true)) return   // TX and RX may both fail at once
         try { input.close() } catch (_: IOException) {}
         try { output.close() } catch (_: IOException) {}
         exec.shutdownNow()
@@ -76,14 +80,14 @@ class FramedLink(
         if (!write(Framing.encode(Framing.TYPE_DATA, txSeq, p))) return
         tries++
         val timeout = (p.size / 35000.0 * 5000.0).toLong().coerceIn(750L, 5000L)
-        timer = exec.schedule({ transmit() }, timeout, TimeUnit.MILLISECONDS)
+        timer = try { exec.schedule({ transmit() }, timeout, TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.RejectedExecutionException) { null }
     }
 
     private fun onAck(seq: Int) {
-        exec.execute {
+        post {
             if (inFlight == null || seq == txSeq) {
                 log("RX: ACK ignored (in flight=${inFlight != null}, txSeq=$txSeq, ack=$seq)")
-                return@execute
+                return@post
             }
             timer?.cancel(false)
             timer = null

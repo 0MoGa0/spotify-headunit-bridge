@@ -107,6 +107,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         updateMetadata(c.metadata)
         log("Attached to Spotify session")
         dumpDiagnostics(c, force = true)
+        maybeDeferredPlay()
         notifyChanged(*ALL_TOPICS)
     }
 
@@ -126,6 +127,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
                 main.post { lastSent.remove("current_track") }
             }
             controller?.let { dumpDiagnostics(it, force = false) }
+            maybeDeferredPlay()
             notifyChanged("playback_speed", "current_track", "saved")
         }
         override fun onShuffleModeChanged(shuffleMode: Int) = notifyChanged("shuffle", "current_context")
@@ -360,10 +362,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         when (procedure) {
             "set_playback_speed" -> {
                 val speed = (args["playback_speed"] as? Number)?.toDouble() ?: 1.0
-                if (speed > 0) play() else tc?.pause()
+                if (speed > 0) play() else { pendingPlayUntil = 0; tc?.pause() }
             }
             "play", "resume" -> play()
-            "pause" -> tc?.pause()
+            "pause" -> { pendingPlayUntil = 0; tc?.pause() }
             "skip_next" -> tc?.skipToNext() ?: mediaButton(KeyEvent.KEYCODE_MEDIA_NEXT)
             "skip_previous" -> tc?.skipToPrevious() ?: mediaButton(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             "set_playback_position" -> {
@@ -396,9 +398,34 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         return emptyMap()
     }
 
+    /** Until this time, start playback as soon as Spotify can (it needs ~20–30 s after a cold start). */
+    @Volatile private var pendingPlayUntil = 0L
+
+    private fun canPlay() = has(PlaybackStateCompat.ACTION_PLAY) || has(PlaybackStateCompat.ACTION_PLAY_PAUSE)
+
     private fun play() {
         val tc = controller?.transportControls
-        if (tc != null) tc.play() else mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY)
+        if (tc != null && canPlay()) {
+            pendingPlayUntil = 0
+            tc.play()
+            return
+        }
+        pendingPlayUntil = SystemClock.elapsedRealtime() + 60_000
+        log("Spotify not ready yet → play when it is (max 60 s)")
+        if (tc == null) mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY)
+        Thread({ remote.ensure() }, "app-remote-connect").start()
+    }
+
+    /** Main thread: called whenever Spotify's state changes. */
+    private fun maybeDeferredPlay() {
+        if (pendingPlayUntil == 0L) return
+        if (SystemClock.elapsedRealtime() > pendingPlayUntil) { pendingPlayUntil = 0; return }
+        val tc = controller?.transportControls ?: return
+        if (canPlay() && !isPlaying()) {
+            log("Spotify ready → starting deferred playback")
+            pendingPlayUntil = 0
+            tc.play()
+        }
     }
 
     /** Wakes up Spotify even when it has no session yet (explicit broadcast to its receiver). */
@@ -406,7 +433,9 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         log("Spotify not attached → sending media button $keyCode to Spotify")
         val comp = ComponentName(SPOTIFY, SPOTIFY_MEDIA_BUTTON_RECEIVER)
         for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            // FLAG_INCLUDE_STOPPED_PACKAGES: also reaches Spotify after "force stop".
             context.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(comp)
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                 .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(action, keyCode)))
         }
     }

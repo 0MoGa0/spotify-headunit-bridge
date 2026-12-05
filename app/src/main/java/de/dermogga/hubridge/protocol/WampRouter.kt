@@ -40,15 +40,19 @@ class WampRouter(
         "play_item", "play_uri", "play_spotify_uri", "set_saved", "start_radio",
     )
 
+    private fun post(r: () -> Unit) {
+        try { exec.execute(r) } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
     private var authenticated = false
     private var nextSubId = 1L
     private var nextPubId = 1L
     private val subs = LinkedHashMap<Long, String>()   // subId -> full topic
 
     fun start() {
-        link.onMessage = { bytes -> exec.execute { handle(bytes) } }
+        link.onMessage = { bytes -> post { handle(bytes) } }
         link.onClosed = {
-            exec.execute {
+            post {
                 log("Session closed")
                 backend.onTopicChanged = null
                 backend.onHeadUnitDisconnected()
@@ -58,9 +62,9 @@ class WampRouter(
         }
         // Coalesce bursts (Spotify sends several updates per change): one event per topic per 100 ms.
         backend.onTopicChanged = { topic ->
-            exec.execute {
+            post {
                 if (pendingTopics.add(topic)) {
-                    exec.schedule({ pendingTopics.remove(topic); publish(topic) }, 100, TimeUnit.MILLISECONDS)
+                    try { exec.schedule({ pendingTopics.remove(topic); publish(topic) }, 100, TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.RejectedExecutionException) {}
                 }
             }
         }
@@ -171,7 +175,7 @@ class WampRouter(
             ?: emptyMap()
         val short = proc.removePrefix(PREFIX)
         if (short in slowProcedures) {
-            slowExec.execute { runCall(reqId, proc, short, kwargs) }
+            try { slowExec.execute { runCall(reqId, proc, short, kwargs) } } catch (_: java.util.concurrent.RejectedExecutionException) {}
         } else {
             runCall(reqId, proc, short, kwargs)
         }
