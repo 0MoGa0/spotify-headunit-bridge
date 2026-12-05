@@ -157,7 +157,9 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         (info["default_image_width"] as? Number)?.let { imageSize = it.toInt() }
         log("Head unit: ${info["name"]} (protocol ${info["protocol_version"]}, image ${imageSize}px ${info["image_type"]})")
         main.post { lastSent.clear() }
-        if (controller == null) log("Spotify is not active yet; it will be started on the first play command")
+        // Binding App Remote also starts Spotify if it isn't running, so its session appears.
+        Thread({ remote.ensure() }, "app-remote-connect").start()
+        if (controller == null) log("Spotify is not active yet; starting it via App Remote")
     }
 
     // ---------------------------------------------------------------- state → topics

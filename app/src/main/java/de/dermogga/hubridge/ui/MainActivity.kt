@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.net.Uri
+import android.os.PowerManager
 import android.widget.CheckBox
 import android.graphics.Typeface
 import android.os.Build
@@ -54,6 +56,13 @@ class MainActivity : Activity() {
                 AuthorizationClient.openLoginActivity(this@MainActivity, REQ_AUTH, req)
             }
         }
+        val battery = Button(this).apply {
+            text = "Akku-Optimierung aus"
+            setOnClickListener {
+                @Suppress("BatteryLife") // needed: the bridge must survive in the background all day
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            }
+        }
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val fake = CheckBox(this).apply {
             text = "Testdaten statt Spotify (nach Stop/Start aktiv)"
@@ -76,6 +85,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 addView(access); addView(authorize)
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(battery, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(fake, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
@@ -105,9 +115,14 @@ class MainActivity : Activity() {
 
     private fun updateStatus() {
         status.text = (if (BridgeService.running) "Läuft" else "Gestoppt") +
+            (if (BridgeService.isEnabled(this)) " (Autostart an)" else "") +
             "\nBenachrichtigungszugriff: " + (if (hasNotificationAccess()) "ja" else "NEIN – für Spotify nötig") +
+            "\nAkku-Optimierung: " + (if (ignoresBatteryOptimizations()) "aus (gut)" else "AN – Android kann die Bridge beenden") +
             (AppLog.file?.let { "\nLog: ${it.absolutePath}" } ?: "")
     }
+
+    private fun ignoresBatteryOptimizations(): Boolean =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun hasNotificationAccess(): Boolean =
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true

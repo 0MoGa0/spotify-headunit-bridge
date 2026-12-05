@@ -42,12 +42,27 @@ class BridgeService : Service() {
         var running = false
             private set
 
-        fun start(context: Context) {
+        private fun prefs(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        /** "Enabled" = the user wants the bridge running; autostart triggers respect this. */
+        fun isEnabled(context: Context) = prefs(context).getBoolean("enabled", false)
+
+        /** Returns false if Android refused to start the service (e.g. background start limits). */
+        fun start(context: Context, userAction: Boolean = true): Boolean {
+            if (userAction) prefs(context).edit().putBoolean("enabled", true).apply()
             val i = Intent(context, BridgeService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+            return try {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+                true
+            } catch (e: Exception) {
+                AppLog.init(context)
+                AppLog.log("Could not start service: ${e.javaClass.simpleName} ${e.message}")
+                false
+            }
         }
 
         fun stop(context: Context) {
+            prefs(context).edit().putBoolean("enabled", false).apply()
             context.stopService(Intent(context, BridgeService::class.java))
         }
     }
@@ -102,11 +117,13 @@ class BridgeService : Service() {
         stopping = false
         running = true
         acceptThread = thread(name = "rfcomm-accept") {
+            var failures = 0
             while (!stopping) {
                 try {
                     if (serverSocket == null) {
                         serverSocket = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID)
                         AppLog.log("SDP record registered: \"$SERVICE_NAME\" $SERVICE_UUID")
+                        failures = 0
                     }
                     val socket = serverSocket!!.accept()
                     val dev = socket.remoteDevice
@@ -125,10 +142,11 @@ class BridgeService : Service() {
                     }
                 } catch (e: IOException) {
                     if (stopping) break
-                    AppLog.log("Server socket error: ${e.message}; retrying in 3 s")
+                    // Typically Bluetooth is off: retry quietly until it is back.
+                    if (failures++ % 20 == 0) AppLog.log("Bluetooth server not available (${e.message}); retrying every 3 s")
                     try { serverSocket?.close() } catch (_: IOException) {}
                     serverSocket = null
-                    Thread.sleep(3000)
+                    try { Thread.sleep(3000) } catch (_: InterruptedException) {}
                 } catch (e: SecurityException) {
                     AppLog.log("Missing Bluetooth permission: ${e.message}")
                     break
