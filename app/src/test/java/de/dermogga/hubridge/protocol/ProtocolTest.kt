@@ -1,4 +1,4 @@
-package de.moga.hubridge.protocol
+package de.dermogga.hubridge.protocol
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

@@ -1,4 +1,4 @@
-package de.moga.hubridge.ui
+package de.dermogga.hubridge.ui
 
 import android.Manifest
 import android.app.Activity
@@ -15,8 +15,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import de.moga.hubridge.service.AppLog
-import de.moga.hubridge.service.BridgeService
+import de.dermogga.hubridge.backend.SpotifyRemote
+import de.dermogga.hubridge.service.AppLog
+import de.dermogga.hubridge.service.BridgeService
 
 /** Minimal debug UI: permissions, start/stop, live log. */
 class MainActivity : Activity() {
@@ -40,6 +41,15 @@ class MainActivity : Activity() {
             text = "Benachrichtigungszugriff"
             setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
+        val authorize = Button(this).apply {
+            text = "Mit Spotify verbinden"
+            setOnClickListener {
+                AppLog.log("Requesting Spotify authorization …")
+                SpotifyRemote.authorize(this@MainActivity) { ok, msg ->
+                    AppLog.log((if (ok) "OK: " else "Fehler: ") + msg)
+                }
+            }
+        }
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val fake = CheckBox(this).apply {
             text = "Testdaten statt Spotify (nach Stop/Start aktiv)"
@@ -58,7 +68,10 @@ class MainActivity : Activity() {
             setPadding(pad, pad * 2, pad, pad)
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(access, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(access); addView(authorize)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(fake, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }

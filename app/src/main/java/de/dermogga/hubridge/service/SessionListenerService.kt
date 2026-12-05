@@ -1,4 +1,4 @@
-package de.moga.hubridge.service
+package de.dermogga.hubridge.service
 
 import android.service.notification.NotificationListenerService
 

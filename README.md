@@ -12,3 +12,10 @@ Status: research / reverse engineering. See [PLAN.md](PLAN.md).
 This repository contains no Spotify code, APKs or Bluetooth captures.
 
 License: GPL-3.0, see [LICENSE](LICENSE).
+
+## Build
+
+```sh
+tools/fetch_spotify_sdk.sh   # Spotify App Remote SDK (Apache-2.0) into app/libs/
+./gradlew assembleDebug
+```

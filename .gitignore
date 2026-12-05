@@ -26,3 +26,6 @@ __pycache__/
 
 # Kotlin
 .kotlin/
+
+# Third-party SDK (fetched by tools/fetch_spotify_sdk.sh)
+app/libs/*.aar

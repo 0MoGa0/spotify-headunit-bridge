@@ -1,8 +1,8 @@
-package de.moga.hubridge.protocol
+package de.dermogga.hubridge.protocol
 
-import de.moga.hubridge.backend.Backend
-import de.moga.hubridge.backend.CallFailed
-import de.moga.hubridge.backend.UnsupportedCall
+import de.dermogga.hubridge.backend.Backend
+import de.dermogga.hubridge.backend.CallFailed
+import de.dermogga.hubridge.backend.UnsupportedCall
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

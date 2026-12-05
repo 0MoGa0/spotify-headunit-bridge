@@ -1,4 +1,4 @@
-package de.moga.hubridge.backend
+package de.dermogga.hubridge.backend
 
 import android.content.ComponentName
 import android.content.Context

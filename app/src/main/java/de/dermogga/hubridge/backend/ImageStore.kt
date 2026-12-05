@@ -1,4 +1,4 @@
-package de.moga.hubridge.backend
+package de.dermogga.hubridge.backend
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -19,6 +19,9 @@ import java.net.URL
  */
 class ImageStore(private val context: Context, private val log: (String) -> Unit) {
 
+    /** Optional loader for "spotify:image:…" ids (App Remote). */
+    @Volatile var spotifyLoader: ((String, Int) -> Bitmap?)? = null
+
     private val bitmaps = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 8
     }
@@ -38,17 +41,18 @@ class ImageStore(private val context: Context, private val log: (String) -> Unit
     fun jpeg(id: String, size: Int): ByteArray {
         val key = "$id@$size"
         synchronized(this) { jpegs[key]?.let { return it } }
-        val src = synchronized(this) { bitmaps[id] } ?: load(id)
+        val src = synchronized(this) { bitmaps[id] } ?: load(id, size)
         val out = encode(src ?: placeholder(size), size)
         synchronized(this) { jpegs[key] = out }
         return out
     }
 
-    private fun load(id: String): Bitmap? {
+    private fun load(id: String, size: Int): Bitmap? {
         if (id.isEmpty()) return null
         return try {
             val uri = Uri.parse(id)
             when (uri.scheme) {
+                "spotify" -> spotifyLoader?.invoke(id, size)
                 "http", "https" -> {
                     val c = URL(id).openConnection() as HttpURLConnection
                     c.connectTimeout = 4000; c.readTimeout = 4000

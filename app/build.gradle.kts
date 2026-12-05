@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace = "de.moga.hubridge"
+    namespace = "de.dermogga.hubridge"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "de.moga.hubridge"
+        applicationId = "de.dermogga.hubridge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -28,5 +28,8 @@ android {
 
 dependencies {
     implementation("androidx.media:media:1.8.0")
+    // Spotify App Remote SDK (Apache-2.0), fetched by tools/fetch_spotify_sdk.sh
+    implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    implementation("com.google.code.gson:gson:2.11.0")
     testImplementation("junit:junit:4.13.2")
 }

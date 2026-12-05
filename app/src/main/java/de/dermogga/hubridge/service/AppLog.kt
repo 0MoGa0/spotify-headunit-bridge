@@ -1,4 +1,4 @@
-package de.moga.hubridge.service
+package de.dermogga.hubridge.service
 
 import android.content.Context
 import android.util.Log
@@ -10,7 +10,7 @@ import java.util.Locale
 
 /**
  * In-memory log for the UI plus a file per app start in
- * /sdcard/Android/data/de.moga.hubridge/files/logs/ (adb pull-able).
+ * /sdcard/Android/data/de.dermogga.hubridge/files/logs/ (adb pull-able).
  */
 object AppLog {
     private const val MAX_LINES = 2000

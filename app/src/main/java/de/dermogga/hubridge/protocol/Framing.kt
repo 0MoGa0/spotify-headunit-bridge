@@ -1,4 +1,4 @@
-package de.moga.hubridge.protocol
+package de.dermogga.hubridge.protocol
 
 import java.io.ByteArrayOutputStream
 

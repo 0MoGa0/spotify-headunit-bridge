@@ -1,4 +1,4 @@
-package de.moga.hubridge.service
+package de.dermogga.hubridge.service
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -13,13 +13,13 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import de.moga.hubridge.R
-import de.moga.hubridge.backend.Backend
-import de.moga.hubridge.backend.FakeBackend
-import de.moga.hubridge.backend.SpotifyBackend
-import de.moga.hubridge.protocol.FramedLink
-import de.moga.hubridge.protocol.WampRouter
-import de.moga.hubridge.ui.MainActivity
+import de.dermogga.hubridge.R
+import de.dermogga.hubridge.backend.Backend
+import de.dermogga.hubridge.backend.FakeBackend
+import de.dermogga.hubridge.backend.SpotifyBackend
+import de.dermogga.hubridge.protocol.FramedLink
+import de.dermogga.hubridge.protocol.WampRouter
+import de.dermogga.hubridge.ui.MainActivity
 import java.io.IOException
 import java.util.UUID
 import kotlin.concurrent.thread

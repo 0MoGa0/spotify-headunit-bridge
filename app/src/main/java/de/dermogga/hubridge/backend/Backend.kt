@@ -1,4 +1,4 @@
-package de.moga.hubridge.backend
+package de.dermogga.hubridge.backend
 
 /**
  * What the head unit talks to. Topic and procedure names are without the "com.spotify." prefix,

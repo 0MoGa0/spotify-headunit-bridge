@@ -1,4 +1,4 @@
-package de.moga.hubridge.backend
+package de.dermogga.hubridge.backend
 
 import android.content.ComponentName
 import android.content.Context
@@ -17,7 +17,7 @@ import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
-import de.moga.hubridge.service.SessionListenerService
+import de.dermogga.hubridge.service.SessionListenerService
 
 /**
  * Real backend: the Spotify app on this phone, via its MediaSession (state + controls) and
@@ -41,6 +41,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     private val main = Handler(Looper.getMainLooper())
     private val images = ImageStore(context, log)
     private val browser = SpotifyBrowser(context, log)
+    private val remote = SpotifyRemote(context, log).also { r -> images.spotifyLoader = { id, size -> r.image(id, size) } }
 
     @Volatile private var controller: MediaControllerCompat? = null
     private var sessionToken: Any? = null
@@ -67,6 +68,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             controller = null
         }
         browser.close()
+        remote.close()
     }
 
     private fun attach() {
@@ -289,9 +291,11 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     }
 
     private fun currentContext(): Map<String, Any?> {
-        val queueTitle = controller?.queueTitle?.toString()
-        val title = contextTitle ?: queueTitle?.takeIf { it.isNotBlank() } ?: md?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM) ?: ""
-        val uri = contextUri ?: "spotify:context:current"
+        val m = md
+        val title = m?.getString("com.spotify.music.extra.CONTEXT_TITLE")?.takeIf { it.isNotBlank() }
+            ?: contextTitle ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM) ?: ""
+        val uri = m?.getString("com.spotify.music.extra.CONTEXT_URI")?.takeIf { it.isNotBlank() }
+            ?: contextUri ?: "spotify:context:current"
         val type = uri.split(':').getOrNull(1)?.takeIf { it in setOf("playlist", "album", "artist", "show") } ?: "playlist"
         return linkedMapOf(
             "can_repeat_context" to true,
@@ -382,6 +386,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     }
 
     private fun setSaved(saved: Boolean) {
+        if (remote.setSaved(trackUri(), saved)) {
+            log("Saved state set via App Remote: $saved")
+            return
+        }
         val c = controller ?: return
         if (isSaved() == saved) return
         c.transportControls.setRating(RatingCompat.newHeartRating(saved))
@@ -399,8 +407,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
 
     private fun playItem(id: String) {
         if (id.isEmpty()) throw CallFailed("wamp.error.invalid_argument", "no id")
-        val title = browser.titleFor(id)
-        if (id.startsWith("spotify:") && controller != null) {
+        val title = remote.titleFor(id) ?: browser.titleFor(id)
+        if (remote.play(id)) {
+            log("Playing $id via App Remote")
+        } else if (id.startsWith("spotify:") && controller != null) {
             controller!!.transportControls.playFromUri(Uri.parse(id), null)
         } else if (!browser.play(id)) {
             throw CallFailed("com.spotify.error.unsupported", "Cannot play $id")
@@ -443,13 +453,28 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             linkedMapOf(
                 "available_offline" to false, "has_children" to false, "id" to "hubridge:unavailable",
                 "image_id" to "", "metadata" to emptyMap<String, Any>(), "playable" to false,
-                "subtitle" to "Spotify erlaubt der App das Durchsuchen nicht", "title" to "Bibliothek nicht verfügbar",
+                "subtitle" to "In der App „Mit Spotify verbinden“ tippen", "title" to "Bibliothek nicht verfügbar",
                 "uri" to "hubridge:unavailable",
             )
         ), 0, 50
     )
 
+    private fun remoteItemMap(i: com.spotify.protocol.types.ListItem): Map<String, Any?> = linkedMapOf(
+        "available_offline" to false,
+        "has_children" to i.hasChildren,
+        "id" to i.id,
+        "image_id" to (i.imageUri?.raw ?: ""),
+        "metadata" to emptyMap<String, Any>(),
+        "playable" to i.playable,
+        "subtitle" to (i.subtitle ?: ""),
+        "title" to (i.title ?: ""),
+        "uri" to (i.uri ?: i.id),
+    )
+
     private fun browseRoot(): Map<String, Any?> {
+        remote.recommended()?.let { r ->
+            return listResult(r.items.orEmpty().map(::remoteItemMap), 0, 50)
+        }
         val root = browser.root() ?: return unavailable()
         val items = browser.children(root) ?: return unavailable()
         return listResult(items.map(::itemMap), 0, 50)
@@ -459,6 +484,14 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         val parent = args["parent_id"]?.toString() ?: return unavailable()
         val offset = (args["offset"] as? Number)?.toInt() ?: 0
         val limit = (args["limit"] as? Number)?.toInt() ?: 30
+        remote.children(parent, limit, offset)?.let { r ->
+            return linkedMapOf(
+                "items" to r.items.orEmpty().map(::remoteItemMap),
+                "limit" to limit,
+                "offset" to offset,
+                "total" to r.total,
+            )
+        }
         val items = browser.children(parent) ?: return unavailable()
         return listResult(items.map(::itemMap), offset, limit)
     }

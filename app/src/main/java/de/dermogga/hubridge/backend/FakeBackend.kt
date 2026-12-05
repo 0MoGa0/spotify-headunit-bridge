@@ -1,4 +1,4 @@
-package de.moga.hubridge.backend
+package de.dermogga.hubridge.backend
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
