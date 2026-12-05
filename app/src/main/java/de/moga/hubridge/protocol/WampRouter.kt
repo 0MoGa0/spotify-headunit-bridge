@@ -8,6 +8,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Phone side of the session: a tiny WAMP router that behaves like Spotify 8.6.98 did
@@ -29,7 +30,8 @@ class WampRouter(
     }
 
     /** Everything runs on this thread: incoming messages and backend change notifications. */
-    private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "wamp") }
+    private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "wamp") }
+    private val pendingTopics = HashSet<String>()
 
     private var authenticated = false
     private var nextSubId = 1L
@@ -46,7 +48,14 @@ class WampRouter(
             }
             exec.shutdown()
         }
-        backend.onTopicChanged = { topic -> exec.execute { publish(topic) } }
+        // Coalesce bursts (Spotify sends several updates per change): one event per topic per 100 ms.
+        backend.onTopicChanged = { topic ->
+            exec.execute {
+                if (pendingTopics.add(topic)) {
+                    exec.schedule({ pendingTopics.remove(topic); publish(topic) }, 100, TimeUnit.MILLISECONDS)
+                }
+            }
+        }
         link.start()
     }
 

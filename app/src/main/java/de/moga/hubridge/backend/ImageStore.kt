@@ -28,7 +28,8 @@ class ImageStore(private val context: Context, private val log: (String) -> Unit
 
     @Synchronized
     fun putBitmap(id: String, bmp: Bitmap) {
-        if (bitmaps[id] === bmp) return
+        val old = bitmaps[id]
+        if (old != null && old.width >= bmp.width && old.height >= bmp.height) return
         bitmaps[id] = bmp
         jpegs.keys.removeAll { it.startsWith("$id@") }
     }

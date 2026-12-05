@@ -89,6 +89,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
                 controller?.unregisterCallback(callback)
                 controller = null
                 sessionToken = null
+                md = null; st = null; artId = ""
                 notifyChanged(*ALL_TOPICS)
             }
             return
@@ -99,6 +100,8 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         c.registerCallback(callback, main)
         controller = c
         sessionToken = s.sessionToken
+        st = c.playbackState
+        updateMetadata(c.metadata)
         log("Attached to Spotify session")
         dumpDiagnostics(c, force = true)
         notifyChanged(*ALL_TOPICS)
@@ -108,9 +111,11 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
 
     private val callback = object : MediaControllerCompat.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadataCompat?) {
+            updateMetadata(metadata)
             notifyChanged("current_track", "saved", "current_context")
         }
         override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+            st = state
             controller?.let { dumpDiagnostics(it, force = false) }
             notifyChanged("playback_speed", "current_track", "saved")
         }
@@ -122,6 +127,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             controller?.unregisterCallback(this)
             controller = null
             sessionToken = null
+            md = null; st = null; artId = ""
             notifyChanged(*ALL_TOPICS)
         }
     }
@@ -147,8 +153,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
 
     // ---------------------------------------------------------------- state → topics
 
-    private val md get() = controller?.metadata
-    private val st get() = controller?.playbackState
+    // Cached from callbacks: reading controller.metadata unparcels a new Bitmap every time.
+    @Volatile private var md: MediaMetadataCompat? = null
+    @Volatile private var st: PlaybackStateCompat? = null
+    @Volatile private var artId: String = ""
 
     private fun isPlaying(): Boolean {
         val s = st?.state ?: return false
@@ -171,21 +179,26 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         }
     }
 
-    private fun currentImageId(): String {
-        val m = md ?: return ""
+    /** Called on the main thread with every metadata update. Keeps one stable image id per track. */
+    private fun updateMetadata(m: MediaMetadataCompat?) {
+        md = m
+        if (m == null) { artId = ""; return }
         val bmp: Bitmap? = m.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
             ?: m.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
             ?: m.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
-        if (bmp != null) {
-            val id = "spotify:image:" + Integer.toHexString(trackUri().hashCode()) + Integer.toHexString(bmp.generationId)
+        artId = if (bmp != null) {
+            val id = "spotify:image:" + Integer.toHexString(trackUri().hashCode())
             images.putBitmap(id, bmp)
-            return id
+            id
+        } else {
+            m.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)
+                ?: m.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)
+                ?: m.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI)
+                ?: ""
         }
-        return m.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)
-            ?: m.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)
-            ?: m.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI)
-            ?: ""
     }
+
+    private fun currentImageId(): String = artId
 
     private fun isSaved(): Boolean {
         md?.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING)?.let { r ->
