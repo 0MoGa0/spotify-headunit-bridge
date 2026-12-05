@@ -1,0 +1,153 @@
+package de.moga.hubridge.service
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import de.moga.hubridge.R
+import de.moga.hubridge.backend.FakeBackend
+import de.moga.hubridge.protocol.FramedLink
+import de.moga.hubridge.protocol.WampRouter
+import de.moga.hubridge.ui.MainActivity
+import java.io.IOException
+import java.util.UUID
+import kotlin.concurrent.thread
+
+/**
+ * Foreground service: registers the SDP record the Kenwood looks for ("Spotify", UUID 7FBE865E-…)
+ * and runs one protocol session per incoming RFCOMM connection.
+ */
+class BridgeService : Service() {
+
+    companion object {
+        /** Framing-B service UUID of Spotify 8.6.98; the Kenwood searches for this one. */
+        val SERVICE_UUID: UUID = UUID.fromString("7FBE865E-518B-462A-B31B-90ACF6A472FC")
+        const val SERVICE_NAME = "Spotify"
+
+        private const val CHANNEL_ID = "bridge"
+        private const val NOTIFICATION_ID = 1
+
+        @Volatile
+        var running = false
+            private set
+
+        fun start(context: Context) {
+            val i = Intent(context, BridgeService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, BridgeService::class.java))
+        }
+    }
+
+    private var serverSocket: BluetoothServerSocket? = null
+    private var acceptThread: Thread? = null
+    @Volatile private var stopping = false
+    private val backend by lazy { FakeBackend(AppLog::log) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        AppLog.init(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        goForeground("Wartet auf Head Unit …")
+        if (acceptThread == null) startServer()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopping = true
+        running = false
+        try { serverSocket?.close() } catch (_: IOException) {}
+        acceptThread = null
+        AppLog.log("Service stopped")
+        super.onDestroy()
+    }
+
+    @SuppressLint("MissingPermission") // checked in MainActivity before starting
+    private fun startServer() {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null) {
+            AppLog.log("No Bluetooth adapter")
+            stopSelf()
+            return
+        }
+        stopping = false
+        running = true
+        acceptThread = thread(name = "rfcomm-accept") {
+            while (!stopping) {
+                try {
+                    if (serverSocket == null) {
+                        serverSocket = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID)
+                        AppLog.log("SDP record registered: \"$SERVICE_NAME\" $SERVICE_UUID")
+                    }
+                    val socket = serverSocket!!.accept()
+                    val dev = socket.remoteDevice
+                    AppLog.log("RFCOMM connection from ${dev.name ?: "?"}")
+                    updateNotification("Verbunden mit ${dev.name ?: "Head Unit"}")
+                    val link = FramedLink(socket.inputStream, socket.outputStream, AppLog::log)
+                    val router = WampRouter(link, backend, AppLog::log)
+                    router.start()
+                    val routerOnClosed = link.onClosed
+                    link.onClosed = {
+                        routerOnClosed?.invoke()
+                        try { socket.close() } catch (_: IOException) {}
+                        if (!stopping) updateNotification("Wartet auf Head Unit …")
+                    }
+                } catch (e: IOException) {
+                    if (stopping) break
+                    AppLog.log("Server socket error: ${e.message}; retrying in 3 s")
+                    try { serverSocket?.close() } catch (_: IOException) {}
+                    serverSocket = null
+                    Thread.sleep(3000)
+                } catch (e: SecurityException) {
+                    AppLog.log("Missing Bluetooth permission: ${e.message}")
+                    break
+                }
+            }
+        }
+    }
+
+    private fun goForeground(text: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Head-Unit-Bridge", NotificationManager.IMPORTANCE_LOW))
+        }
+        val n = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIFICATION_ID, n)
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else @Suppress("DEPRECATION") Notification.Builder(this)
+        return b.setContentTitle("Spotify Head-Unit-Bridge")
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+}
