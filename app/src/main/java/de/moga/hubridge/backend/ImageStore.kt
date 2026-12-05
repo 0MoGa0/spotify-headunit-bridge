@@ -1,0 +1,88 @@
+package de.moga.hubridge.backend
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Cover art for get_image. Ids are either our own "spotify:image:…" ids for bitmaps we got from
+ * Spotify's MediaSession, or loadable URIs (https, content, android.resource) from browse items.
+ * Results are cached as JPEG because the head unit asks for the same image several times.
+ */
+class ImageStore(private val context: Context, private val log: (String) -> Unit) {
+
+    private val bitmaps = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 8
+    }
+    private val jpegs = object : LinkedHashMap<String, ByteArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 60
+    }
+
+    @Synchronized
+    fun putBitmap(id: String, bmp: Bitmap) {
+        if (bitmaps[id] === bmp) return
+        bitmaps[id] = bmp
+        jpegs.keys.removeAll { it.startsWith("$id@") }
+    }
+
+    /** JPEG of the image, square [size] px. Falls back to a placeholder. */
+    fun jpeg(id: String, size: Int): ByteArray {
+        val key = "$id@$size"
+        synchronized(this) { jpegs[key]?.let { return it } }
+        val src = synchronized(this) { bitmaps[id] } ?: load(id)
+        val out = encode(src ?: placeholder(size), size)
+        synchronized(this) { jpegs[key] = out }
+        return out
+    }
+
+    private fun load(id: String): Bitmap? {
+        if (id.isEmpty()) return null
+        return try {
+            val uri = Uri.parse(id)
+            when (uri.scheme) {
+                "http", "https" -> {
+                    val c = URL(id).openConnection() as HttpURLConnection
+                    c.connectTimeout = 4000; c.readTimeout = 4000
+                    c.inputStream.use { BitmapFactory.decodeStream(it) }
+                }
+                "content", "android.resource", "file" ->
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                else -> null
+            }
+        } catch (e: Exception) {
+            log("Image load failed for $id: ${e.javaClass.simpleName} ${e.message}")
+            null
+        }
+    }
+
+    private fun encode(src: Bitmap, size: Int): ByteArray {
+        // Center-crop to a square, scale to size x size, white background (JPEG has no alpha).
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawColor(Color.BLACK)
+        val s = minOf(src.width, src.height)
+        val srcRect = Rect((src.width - s) / 2, (src.height - s) / 2, (src.width + s) / 2, (src.height + s) / 2)
+        c.drawBitmap(src, srcRect, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+        val bos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.JPEG, 85, bos)
+        out.recycle()
+        return bos.toByteArray()
+    }
+
+    private fun placeholder(size: Int): Bitmap {
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(Color.rgb(40, 40, 40))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(30, 215, 96); textAlign = Paint.Align.CENTER; textSize = size / 2.5f }
+        c.drawText("♪", size / 2f, size * 0.65f, p)
+        return b
+    }
+}

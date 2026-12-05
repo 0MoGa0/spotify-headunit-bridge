@@ -21,6 +21,9 @@ interface Backend {
     fun onHeadUnitConnected(info: Map<String, Any?>) {}
 
     fun onHeadUnitDisconnected() {}
+
+    /** Release resources when the service stops. */
+    fun close() {}
 }
 
 class UnsupportedCall(procedure: String) : Exception(procedure)

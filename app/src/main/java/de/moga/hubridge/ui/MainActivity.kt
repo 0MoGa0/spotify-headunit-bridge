@@ -2,7 +2,10 @@ package de.moga.hubridge.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
+import android.widget.CheckBox
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +36,16 @@ class MainActivity : Activity() {
             text = "Stoppen"
             setOnClickListener { BridgeService.stop(this@MainActivity); updateStatus() }
         }
+        val access = Button(this).apply {
+            text = "Benachrichtigungszugriff"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        }
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        val fake = CheckBox(this).apply {
+            text = "Testdaten statt Spotify (nach Stop/Start aktiv)"
+            isChecked = prefs.getBoolean("use_fake", false)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("use_fake", on).apply() }
+        }
         logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
         scroll = ScrollView(this).apply { addView(logView) }
 
@@ -45,6 +58,8 @@ class MainActivity : Activity() {
             setPadding(pad, pad * 2, pad, pad)
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(access, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(fake, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
         setContentView(root)
@@ -73,8 +88,12 @@ class MainActivity : Activity() {
 
     private fun updateStatus() {
         status.text = (if (BridgeService.running) "Läuft" else "Gestoppt") +
+            "\nBenachrichtigungszugriff: " + (if (hasNotificationAccess()) "ja" else "NEIN – für Spotify nötig") +
             (AppLog.file?.let { "\nLog: ${it.absolutePath}" } ?: "")
     }
+
+    private fun hasNotificationAccess(): Boolean =
+        Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
 
     private fun neededPermissions(): List<String> {
         val p = mutableListOf<String>()

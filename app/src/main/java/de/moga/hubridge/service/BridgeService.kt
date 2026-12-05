@@ -14,7 +14,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import de.moga.hubridge.R
+import de.moga.hubridge.backend.Backend
 import de.moga.hubridge.backend.FakeBackend
+import de.moga.hubridge.backend.SpotifyBackend
 import de.moga.hubridge.protocol.FramedLink
 import de.moga.hubridge.protocol.WampRouter
 import de.moga.hubridge.ui.MainActivity
@@ -54,7 +56,13 @@ class BridgeService : Service() {
     private var acceptThread: Thread? = null
     @Volatile private var stopping = false
     private val activeLinks = java.util.concurrent.CopyOnWriteArraySet<FramedLink>()
-    private val backend by lazy { FakeBackend(AppLog::log) }
+    private var backend: Backend? = null
+
+    private fun createBackend(): Backend {
+        val fake = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("use_fake", false)
+        AppLog.log(if (fake) "Backend: test data" else "Backend: Spotify app")
+        return if (fake) FakeBackend(AppLog::log) else SpotifyBackend(this, AppLog::log).also { it.start() }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,6 +73,7 @@ class BridgeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground("Wartet auf Head Unit …")
+        if (backend == null) backend = createBackend()
         if (acceptThread == null) startServer()
         return START_STICKY
     }
@@ -76,6 +85,8 @@ class BridgeService : Service() {
         acceptThread = null
         for (l in activeLinks) l.close()
         activeLinks.clear()
+        backend?.close()
+        backend = null
         AppLog.log("Service stopped")
         super.onDestroy()
     }
@@ -102,7 +113,7 @@ class BridgeService : Service() {
                     AppLog.log("RFCOMM connection from ${dev.name ?: "?"}")
                     updateNotification("Verbunden mit ${dev.name ?: "Head Unit"}")
                     val link = FramedLink(socket.inputStream, socket.outputStream, AppLog::log)
-                    val router = WampRouter(link, backend, AppLog::log)
+                    val router = WampRouter(link, backend!!, AppLog::log)
                     activeLinks += link
                     router.start()
                     val routerOnClosed = link.onClosed
