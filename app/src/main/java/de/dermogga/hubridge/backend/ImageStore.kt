@@ -29,22 +29,30 @@ class ImageStore(private val context: Context, private val log: (String) -> Unit
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 60
     }
 
+    /**
+     * Bitmap to use when [id] can't be loaded (e.g. App Remote not connected). The latest one
+     * wins: Spotify first sends a placeholder and the real cover a moment later.
+     */
     @Synchronized
     fun putBitmap(id: String, bmp: Bitmap) {
-        val old = bitmaps[id]
-        if (old != null && old.width >= bmp.width && old.height >= bmp.height) return
         bitmaps[id] = bmp
-        jpegs.keys.removeAll { it.startsWith("$id@") }
     }
 
-    /** JPEG of the image, square [size] px. Falls back to a placeholder. */
+    /**
+     * JPEG of the image, square [size] px. Order: cache → loader (App Remote / URL) →
+     * bitmap from the MediaSession → placeholder. Only loader results are cached, so a
+     * fallback can still be replaced by the real image on the next request.
+     */
     fun jpeg(id: String, size: Int): ByteArray {
         val key = "$id@$size"
         synchronized(this) { jpegs[key]?.let { return it } }
-        val src = synchronized(this) { bitmaps[id] } ?: load(id, size)
-        val out = encode(src ?: placeholder(size), size)
-        synchronized(this) { jpegs[key] = out }
-        return out
+        load(id, size)?.let { src ->
+            val out = encode(src, size)
+            synchronized(this) { jpegs[key] = out }
+            return out
+        }
+        val fallback = synchronized(this) { bitmaps[id] }
+        return encode(fallback ?: placeholder(size), size)
     }
 
     private fun load(id: String, size: Int): Bitmap? {

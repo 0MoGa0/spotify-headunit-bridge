@@ -34,6 +34,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         private val RE_COLLECTION = Regex("collection|sammlung|heart|like|save|library", RegexOption.IGNORE_CASE)
         private val RE_REMOVE = Regex("remove|entfernen|unlike|unsave|delete", RegexOption.IGNORE_CASE)
         private val RE_RADIO = Regex("radio", RegexOption.IGNORE_CASE)
+        private val RE_IMAGE_ID = Regex("spotify:image:[0-9A-Za-z]+")
     }
 
     override var onTopicChanged: ((String) -> Unit)? = null
@@ -117,7 +118,13 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             notifyChanged("current_track", "saved", "current_context")
         }
         override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+            val prev = st
             st = state
+            if (prev != null && state != null && kotlin.math.abs(state.position - extrapolate(prev)) > 2500) {
+                // Restart/seek within the same track: the track itself is unchanged, but the head
+                // unit only resyncs its clock on a current_track event.
+                main.post { lastSent.remove("current_track") }
+            }
             controller?.let { dumpDiagnostics(it, force = false) }
             notifyChanged("playback_speed", "current_track", "saved")
         }
@@ -188,16 +195,28 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         val bmp: Bitmap? = m.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
             ?: m.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
             ?: m.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
-        artId = if (bmp != null) {
-            val id = "spotify:image:" + Integer.toHexString(trackUri().hashCode())
-            images.putBitmap(id, bmp)
-            id
-        } else {
-            m.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)
-                ?: m.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)
-                ?: m.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI)
-                ?: ""
+        val artUri = m.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)
+            ?: m.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)
+            ?: m.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI)
+        // Spotify's art URI is content://…/spotify%3Aimage%3A<id>?… → use the real image id
+        // (App Remote can load it in the size the head unit wants).
+        val realId = artUri?.let { RE_IMAGE_ID.find(Uri.decode(it))?.value }
+        artId = when {
+            realId != null -> realId
+            // No Spotify id: name our own id after the picture content, so the head unit
+            // re-requests it when Spotify replaces its placeholder with the real cover.
+            bmp != null -> "spotify:image:local" + Integer.toHexString(trackUri().hashCode()) + "_" + contentHash(bmp)
+            else -> artUri ?: ""
         }
+        if (bmp != null && artId.isNotEmpty()) images.putBitmap(artId, bmp)
+    }
+
+    private fun contentHash(b: Bitmap): String {
+        var h = 17
+        for (y in 0 until 4) for (x in 0 until 4) {
+            h = h * 31 + b.getPixel((b.width - 1) * (2 * x + 1) / 8, (b.height - 1) * (2 * y + 1) / 8)
+        }
+        return Integer.toHexString(h)
     }
 
     private fun currentImageId(): String = artId
@@ -215,12 +234,17 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
 
     private fun durationMs() = md?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0L
 
-    private fun positionMs(): Long {
-        val s = st ?: return 0
+    private fun extrapolate(s: PlaybackStateCompat): Long {
         var p = s.position
         if (s.state == PlaybackStateCompat.STATE_PLAYING && s.lastPositionUpdateTime > 0) {
             p += ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
         }
+        return p
+    }
+
+    private fun positionMs(): Long {
+        val s = st ?: return 0
+        val p = extrapolate(s)
         val d = durationMs()
         return if (d > 0) p.coerceIn(0, d) else p.coerceAtLeast(0)
     }
