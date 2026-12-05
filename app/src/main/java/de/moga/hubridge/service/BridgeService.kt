@@ -53,6 +53,7 @@ class BridgeService : Service() {
     private var serverSocket: BluetoothServerSocket? = null
     private var acceptThread: Thread? = null
     @Volatile private var stopping = false
+    private val activeLinks = java.util.concurrent.CopyOnWriteArraySet<FramedLink>()
     private val backend by lazy { FakeBackend(AppLog::log) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -73,6 +74,8 @@ class BridgeService : Service() {
         running = false
         try { serverSocket?.close() } catch (_: IOException) {}
         acceptThread = null
+        for (l in activeLinks) l.close()
+        activeLinks.clear()
         AppLog.log("Service stopped")
         super.onDestroy()
     }
@@ -100,9 +103,11 @@ class BridgeService : Service() {
                     updateNotification("Verbunden mit ${dev.name ?: "Head Unit"}")
                     val link = FramedLink(socket.inputStream, socket.outputStream, AppLog::log)
                     val router = WampRouter(link, backend, AppLog::log)
+                    activeLinks += link
                     router.start()
                     val routerOnClosed = link.onClosed
                     link.onClosed = {
+                        activeLinks -= link
                         routerOnClosed?.invoke()
                         try { socket.close() } catch (_: IOException) {}
                         if (!stopping) updateNotification("Wartet auf Head Unit …")
