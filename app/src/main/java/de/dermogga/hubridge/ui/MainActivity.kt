@@ -63,6 +63,12 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             }
         }
+        val overlay = Button(this).apply {
+            text = "Spotify öffnen erlauben"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+        }
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val fake = CheckBox(this).apply {
             text = "Testdaten statt Spotify (nach Stop/Start aktiv)"
@@ -85,7 +91,10 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 addView(access); addView(authorize)
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(battery, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(battery); addView(overlay)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(fake, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
@@ -117,6 +126,7 @@ class MainActivity : Activity() {
         status.text = (if (BridgeService.running) "Läuft" else "Gestoppt") +
             (if (BridgeService.isEnabled(this)) " (Autostart an)" else "") +
             "\nBenachrichtigungszugriff: " + (if (hasNotificationAccess()) "ja" else "NEIN – für Spotify nötig") +
+            "\nÜber anderen Apps einblenden: " + (if (Settings.canDrawOverlays(this)) "ja" else "NEIN – Spotify kann nicht automatisch starten") +
             "\nAkku-Optimierung: " + (if (ignoresBatteryOptimizations()) "aus (gut)" else "AN – Android kann die Bridge beenden") +
             (AppLog.file?.let { "\nLog: ${it.absolutePath}" } ?: "")
     }

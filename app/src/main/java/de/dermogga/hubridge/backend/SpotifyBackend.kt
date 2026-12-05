@@ -40,6 +40,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     override var onTopicChanged: ((String) -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
+    private val launcher = SpotifyLauncher(context, log)
     private val images = ImageStore(context, log)
     private val browser = SpotifyBrowser(context, log)
     private val remote = SpotifyRemote(context, log).also { r -> images.spotifyLoader = { id, size -> r.image(id, size) } }
@@ -159,9 +160,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         (info["default_image_width"] as? Number)?.let { imageSize = it.toInt() }
         log("Head unit: ${info["name"]} (protocol ${info["protocol_version"]}, image ${imageSize}px ${info["image_type"]})")
         main.post { lastSent.clear() }
-        // Binding App Remote also starts Spotify if it isn't running, so its session appears.
-        Thread({ remote.ensure() }, "app-remote-connect").start()
-        if (controller == null) log("Spotify is not active yet; starting it via App Remote")
+        main.post {
+            if (controller == null || !canPlay()) launcher.launch("head unit connected, Spotify not ready")
+            else Thread({ remote.ensure() }, "app-remote-connect").start()
+        }
     }
 
     // ---------------------------------------------------------------- state → topics
@@ -410,10 +412,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             tc.play()
             return
         }
-        pendingPlayUntil = SystemClock.elapsedRealtime() + 60_000
-        log("Spotify not ready yet → play when it is (max 60 s)")
+        pendingPlayUntil = SystemClock.elapsedRealtime() + 180_000
+        log("Spotify not ready yet → play when it is (max 3 min)")
         if (tc == null) mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY)
-        Thread({ remote.ensure() }, "app-remote-connect").start()
+        main.post { launcher.launch("play pressed, Spotify not ready") }
     }
 
     /** Main thread: called whenever Spotify's state changes. */
@@ -425,6 +427,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             log("Spotify ready → starting deferred playback")
             pendingPlayUntil = 0
             tc.play()
+            Thread({ remote.ensure() }, "app-remote-connect").start()
         }
     }
 
