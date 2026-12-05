@@ -169,3 +169,14 @@ start radio, cycle repeat.
 | browse (`get_children_of_item`) | Spotify MediaBrowser (may be locked to allow-listed apps) or Web API (M6) |
 
 Match custom actions by their action string, not the localized label (log the action ids in M5).
+
+## Head-unit quirks found in car tests (Kenwood DMX5019DAB, 2026-12-05)
+- `get_recommended_root_items` must return the four fixed entries (`com.spotify.inter-app.home`,
+  `com.spotify.recently-played`, `com.spotify.your-library`, `com.spotify.browse`). With other items
+  (e.g. App Remote's home sections) the HU re-requests the root ~3×/s and its UI hangs.
+- `total` must match what can actually be delivered. If `offset + items` stays below `total`, the HU
+  re-requests the missing offset forever (~15×/s).
+- The HU polls `get_current_track`/`get_current_context`/`get_track_elapsed` several times per second and
+  reloads the cover whenever `image_id` changes → keep image ids stable, coalesce events.
+- The HU resyncs its clock only on a `current_track` event → send one after seeks/restarts.
+- App Remote accepts the old HU ids (`com.spotify.recently-played`, …) for `get_children_of_item`.
