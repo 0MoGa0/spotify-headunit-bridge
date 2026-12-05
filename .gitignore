@@ -1,0 +1,25 @@
+# Untrusted input / third-party code / personal data – never commit
+apks/
+decompiled
+captures/
+*.apk
+*.xapk
+*.apks
+*.log
+*.cfa
+bugreport*.zip
+
+# IDE
+.idea/workspace.xml
+.idea/shelf/
+*.iml.bak
+
+# Build output
+build/
+.gradle/
+local.properties
+app/build/
+*.class
+__pycache__/
+*.pyc
+.venv/
