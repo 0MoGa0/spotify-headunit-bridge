@@ -37,3 +37,6 @@ keystore.properties
 
 # Personal development notes (not public)
 PLAN.md
+
+# Original photos/screenshots (may contain GPS metadata); web versions live in docs/images
+screenshot_and_demonstration/

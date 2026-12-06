@@ -13,6 +13,17 @@ JVC and others from roughly 2015–2021) may well work too. Reports are very wel
 
 > HU Bridge is an independent hobby project. It is not affiliated with or endorsed by Spotify.
 
+<p align="center">
+  <img src="docs/images/demo.jpg" alt="Kenwood DMX5019DAB showing the Spotify source with cover art, title and artist; HU Bridge running on the car's Android display above it" width="480">
+</p>
+<p align="center"><em>Kenwood DMX5019DAB with the Spotify source back in action, HU Bridge on the display above.</em></p>
+
+<p align="center">
+  <img src="docs/images/portrait.png" alt="HU Bridge home screen, portrait" height="520">
+  &nbsp;
+  <img src="docs/images/landscape.png" alt="HU Bridge home screen, landscape" height="520">
+</p>
+
 ## What works
 
 - Title, artist, album, cover art, playback time
