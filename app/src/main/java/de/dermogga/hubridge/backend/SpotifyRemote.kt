@@ -26,10 +26,27 @@ import java.util.concurrent.TimeUnit
 class SpotifyRemote(context: Context, private val log: (String) -> Unit) {
 
     companion object {
-        const val CLIENT_ID = "0056b04a337e4edea62af23e0f50922a"
+        /** Built-in Spotify developer app (development mode: only allow-listed accounts). */
+        const val DEFAULT_CLIENT_ID = "0056b04a337e4edea62af23e0f50922a"
         const val REDIRECT_URI = "hubridge://callback"
+        private const val PREF_CLIENT_ID = "spotify_client_id"
 
-        private fun params(showAuth: Boolean) = ConnectionParams.Builder(CLIENT_ID)
+        /** The user's own Spotify developer app, or the built-in one. */
+        fun clientId(c: Context): String = customClientId(c) ?: DEFAULT_CLIENT_ID
+
+        fun customClientId(c: Context): String? = prefs(c).getString(PREF_CLIENT_ID, null)?.takeIf { it.isNotBlank() }
+
+        /** Valid ids are 32 hex characters. Returns false if [id] is malformed. */
+        fun setCustomClientId(c: Context, id: String?): Boolean {
+            val clean = id?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            if (clean != null && !Regex("[0-9a-f]{32}").matches(clean)) return false
+            if (clean != customClientId(c)) {
+                prefs(c).edit().putString(PREF_CLIENT_ID, clean).putBoolean("spotify_authorized", false).apply()
+            }
+            return true
+        }
+
+        private fun params(c: Context, showAuth: Boolean) = ConnectionParams.Builder(clientId(c))
             .setRedirectUri(REDIRECT_URI)
             .showAuthView(showAuth)
             .build()
@@ -41,11 +58,11 @@ class SpotifyRemote(context: Context, private val log: (String) -> Unit) {
 
         /** Interactive first-time authorization; call from an Activity. */
         fun authorize(activity: Context, done: (Boolean, String) -> Unit) {
-            SpotifyAppRemote.connect(activity, params(true), object : Connector.ConnectionListener {
+            SpotifyAppRemote.connect(activity, params(activity, true), object : Connector.ConnectionListener {
                 override fun onConnected(remote: SpotifyAppRemote) {
                     SpotifyAppRemote.disconnect(remote)
                     prefs(activity).edit().putBoolean("spotify_authorized", true).apply()
-                    done(true, "Spotify-Verbindung erlaubt")
+                    done(true, "Spotify connection allowed")
                 }
                 override fun onFailure(t: Throwable) = done(false, "${t.javaClass.simpleName}: ${t.message}")
             })
@@ -72,7 +89,7 @@ class SpotifyRemote(context: Context, private val log: (String) -> Unit) {
         lastAttempt = now
         val latch = CountDownLatch(1)
         main.post {
-            SpotifyAppRemote.connect(appContext, params(false), object : Connector.ConnectionListener {
+            SpotifyAppRemote.connect(appContext, params(appContext, false), object : Connector.ConnectionListener {
                 override fun onConnected(r: SpotifyAppRemote) {
                     remote = r
                     lastError = null

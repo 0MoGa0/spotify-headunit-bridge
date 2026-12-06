@@ -241,10 +241,20 @@ private fun AdvancedCard(s: AppState, log: List<String>, a: Actions) {
                         Switch(checked = s.fakeData, onCheckedChange = a::setFakeData)
                     }
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                    Text(stringResource(R.string.log), style = MaterialTheme.typography.bodyLarge)
-                    s.logPath?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(stringResource(R.string.log_files), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                s.logPath ?: stringResource(R.string.log_files_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = s.logToFile, onCheckedChange = a::setLogToFile)
                     }
+                    TextButton(onClick = a::deleteLogs) { Text(stringResource(R.string.delete_logs)) }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text(stringResource(R.string.log), style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(8.dp))
                     LogView(log)
                 }

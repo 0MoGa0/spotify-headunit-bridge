@@ -11,6 +11,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -33,6 +34,19 @@ fun SettingsCard(s: AppState, a: Actions) {
             Text(stringResource(R.string.language), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(8.dp))
             LanguageSelector(s, a)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(stringResource(R.string.own_app_title), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (s.customClientId == null) stringResource(R.string.own_builtin_short)
+                        else stringResource(R.string.own_own_short, s.customClientId.take(8) + "…"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = a::openSpotifyApp) { Text(stringResource(R.string.change)) }
+            }
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {

@@ -47,6 +47,10 @@ data class AppState(
     val nowPlaying: NowPlaying? = null,
     val language: String = Lang.EN,
     val spotifyToBackground: Boolean = true,
+    val customClientId: String? = null,
+    val packageName: String = "",
+    val sha1: String = "",
+    val logToFile: Boolean = false,
 )
 
 /** Everything the UI can ask the activity to do. */
@@ -62,6 +66,15 @@ interface Actions {
     fun restartSetup()
     fun setLanguage(tag: String)
     fun setSpotifyToBackground(on: Boolean)
+    fun openSpotifyApp()
+    fun closeSpotifyApp()
+    fun openDashboard()
+    fun shareSpotifyValues()
+    fun copy(label: String, value: String)
+    /** false if the id is malformed; null resets to the built-in app. */
+    fun setCustomClientId(id: String?): Boolean
+    fun setLogToFile(on: Boolean)
+    fun deleteLogs()
 }
 
 class MainActivity : ComponentActivity(), Actions {
@@ -69,6 +82,8 @@ class MainActivity : ComponentActivity(), Actions {
     private var state by mutableStateOf(AppState())
     private val log = mutableStateListOf<String>()
     private var authMessage by mutableStateOf<String?>(null)
+    private var showSpotifyApp by mutableStateOf(false)
+    private val sha1 by lazy { signingSha1() }
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
     private val permissionLauncher =
@@ -83,12 +98,20 @@ class MainActivity : ComponentActivity(), Actions {
                     authMessage = getString(R.string.auth_checking)
                     SpotifyRemote.authorize(this) { ok, msg ->
                         AppLog.log((if (ok) "OK: " else "App Remote Fehler: ") + msg)
-                        runOnUiThread { authMessage = if (ok) null else msg; refresh() }
+                        runOnUiThread {
+                            authMessage = when {
+                                ok -> getString(R.string.own_authorized)
+                                SpotifyRemote.customClientId(this) == null -> msg + "\n\n" + getString(R.string.auth_failed_hint)
+                                else -> msg
+                            }
+                            refresh()
+                        }
                     }
                 }
                 AuthorizationResponse.Type.ERROR -> {
                     AppLog.log("Spotify authorization error: ${resp.error}")
-                    authMessage = getString(R.string.auth_error, resp.error)
+                    authMessage = getString(R.string.auth_error, resp.error) +
+                        (if (SpotifyRemote.customClientId(this) == null) "\n\n" + getString(R.string.auth_failed_hint) else "")
                 }
                 else -> authMessage = null
             }
@@ -107,7 +130,11 @@ class MainActivity : ComponentActivity(), Actions {
                 while (true) { delay(1000); refresh() }
             }
             HubTheme {
-                if (state.setupDone) HomeScreen(state, log, this) else SetupWizard(state, authMessage, this)
+                when {
+                    showSpotifyApp -> SpotifyAppScreen(state, authMessage, this)
+                    state.setupDone -> HomeScreen(state, log, this)
+                    else -> SetupWizard(state, authMessage, this)
+                }
             }
         }
     }
@@ -148,6 +175,10 @@ class MainActivity : ComponentActivity(), Actions {
             nowPlaying = if (BridgeService.running) NowPlaying.current else null,
             language = Lang.current(this),
             spotifyToBackground = prefs.getBoolean(SpotifyLauncher.PREF_TO_BACKGROUND, true),
+            customClientId = SpotifyRemote.customClientId(this),
+            packageName = packageName,
+            sha1 = sha1,
+            logToFile = AppLog.fileLoggingEnabled(this),
         )
     }
 
@@ -179,7 +210,7 @@ class MainActivity : ComponentActivity(), Actions {
         AppLog.log("Requesting Spotify authorization …")
         authMessage = null
         val req = AuthorizationRequest.Builder(
-            SpotifyRemote.CLIENT_ID, AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI
+            SpotifyRemote.clientId(this), AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI
         ).setScopes(arrayOf("app-remote-control")).build()
         authLauncher.launch(AuthorizationClient.createLoginActivityIntent(this, req))
     }
@@ -230,6 +261,62 @@ class MainActivity : ComponentActivity(), Actions {
     override fun setSpotifyToBackground(on: Boolean) {
         prefs.edit().putBoolean(SpotifyLauncher.PREF_TO_BACKGROUND, on).apply()
         refresh()
+    }
+
+    override fun openSpotifyApp() { authMessage = null; showSpotifyApp = true }
+    override fun closeSpotifyApp() { showSpotifyApp = false }
+
+    override fun openDashboard() =
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.spotify.com/dashboard")))
+
+    override fun shareSpotifyValues() {
+        val text = getString(R.string.own_share_text, SpotifyRemote.REDIRECT_URI, packageName, sha1)
+        startActivity(Intent.createChooser(
+            Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.own_app_title))
+                .putExtra(Intent.EXTRA_TEXT, text),
+            null,
+        ))
+    }
+
+    override fun copy(label: String, value: String) {
+        getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+        if (Build.VERSION.SDK_INT < 33) {   // Android 13+ shows its own confirmation
+            android.widget.Toast.makeText(this, getString(R.string.copied), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun setCustomClientId(id: String?): Boolean {
+        val ok = SpotifyRemote.setCustomClientId(this, id)
+        if (ok) AppLog.log("Spotify client id: " + (SpotifyRemote.customClientId(this)?.let { "own (${it.take(8)}…)" } ?: "built-in"))
+        refresh()
+        return ok
+    }
+
+    override fun setLogToFile(on: Boolean) {
+        AppLog.setFileLogging(this, on)
+        refresh()
+    }
+
+    override fun deleteLogs() {
+        val n = AppLog.deleteFiles(this)
+        android.widget.Toast.makeText(this, getString(R.string.logs_deleted, n), android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** SHA-1 of the APK signing certificate, as Spotify's dashboard wants it (AA:BB:…). */
+    private fun signingSha1(): String = try {
+        val sig = if (Build.VERSION.SDK_INT >= 28) {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners?.firstOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures?.firstOrNull()
+        }
+        val d = java.security.MessageDigest.getInstance("SHA-1").digest(sig!!.toByteArray())
+        d.joinToString(":") { "%02X".format(it) }
+    } catch (e: Exception) {
+        "?"
     }
 
     private companion object {

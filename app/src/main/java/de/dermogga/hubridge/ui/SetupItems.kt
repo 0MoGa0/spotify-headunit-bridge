@@ -21,6 +21,8 @@ data class SetupItem(
     val required: Boolean,
     val actionLabel: String,
     val action: () -> Unit,
+    val secondaryLabel: String? = null,
+    val secondaryAction: (() -> Unit)? = null,
 )
 
 @Composable
@@ -37,6 +39,7 @@ fun setupItems(s: AppState, a: Actions) = listOf(
     SetupItem(
         Icons.Rounded.LibraryMusic, stringResource(R.string.auth_title), stringResource(R.string.auth_why),
         null, s.spotifyAuthorized, false, stringResource(R.string.connect), a::authorizeSpotify,
+        stringResource(R.string.own_app_button), a::openSpotifyApp,
     ),
     SetupItem(
         Icons.Rounded.OpenInNew, stringResource(R.string.overlay_title), stringResource(R.string.overlay_why),

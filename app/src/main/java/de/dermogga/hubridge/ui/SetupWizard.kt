@@ -185,6 +185,10 @@ private fun StepPage(item: SetupItem, message: String?, wide: Boolean) = Page(wi
         item.hint?.let { Spacer(Modifier.height(16.dp)); Notice(Icons.Rounded.Info, it) }
         message?.let { Spacer(Modifier.height(16.dp)); Notice(Icons.Rounded.WarningAmber, it) }
     }
+    if (item.secondaryLabel != null && item.secondaryAction != null) {
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = item.secondaryAction) { Text(item.secondaryLabel) }
+    }
 }
 
 @Composable

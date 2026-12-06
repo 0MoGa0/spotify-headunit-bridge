@@ -9,8 +9,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * In-memory log for the UI plus a file per app start in
- * /sdcard/Android/data/de.dermogga.hubridge/files/logs/ (adb pull-able).
+ * In-memory log for the UI. Optionally (setting "save log files", off by default) also a file
+ * per app start in /sdcard/Android/data/de.dermogga.hubridge/files/logs/.
  */
 object AppLog {
     private const val MAX_LINES = 2000
@@ -22,18 +22,52 @@ object AppLog {
     var file: File? = null
         private set
 
+    private const val PREF = "log_to_file"
+    private var initialized = false
+
+    private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun dir(c: Context) = File(c.getExternalFilesDir(null), "logs")
+
+    fun fileLoggingEnabled(c: Context) = prefs(c).getBoolean(PREF, false)
+
     @Synchronized
     fun init(context: Context) {
-        if (writer != null) return
-        val dir = File(context.getExternalFilesDir(null), "logs").apply { mkdirs() }
-        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        file = File(dir, "bridge_$name.txt")
-        writer = try { FileWriter(file, true) } catch (_: Exception) { null }
+        if (initialized) return
+        initialized = true
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             log("CRASH in thread ${t.name}: ${Log.getStackTraceString(e)}")
             previous?.uncaughtException(t, e)
         }
+        if (fileLoggingEnabled(context)) openFile(context)
+    }
+
+    @Synchronized
+    fun setFileLogging(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean(PREF, on).apply()
+        if (on) {
+            if (writer == null) {
+                openFile(c)
+                // Start the file with what happened so far.
+                writer?.let { w -> try { lines.forEach { w.write(it); w.write("\n") }; w.flush() } catch (_: Exception) {} }
+            }
+        } else {
+            try { writer?.close() } catch (_: Exception) {}
+            writer = null
+            file = null
+        }
+    }
+
+    /** Deletes all log files except the one currently being written. */
+    @Synchronized
+    fun deleteFiles(c: Context): Int =
+        dir(c).listFiles()?.filter { it != file && it.delete() }?.size ?: 0
+
+    private fun openFile(c: Context) {
+        val d = dir(c).apply { mkdirs() }
+        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        file = File(d, "bridge_$name.txt")
+        writer = try { FileWriter(file, true) } catch (_: Exception) { null }
     }
 
     @Synchronized

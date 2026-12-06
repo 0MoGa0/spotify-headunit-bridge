@@ -13,8 +13,8 @@ android {
         applicationId = "de.dermogga.hubridge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.6.0"
+        versionCode = 15
+        versionName = "0.7.0"
         manifestPlaceholders["redirectSchemeName"] = "hubridge"
         manifestPlaceholders["redirectHostName"] = "callback"
     }
