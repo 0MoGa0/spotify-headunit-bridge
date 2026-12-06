@@ -1,39 +1,30 @@
 # Spotify head-unit protocol (phone side)
 
-Status: **M2 static analysis** of Spotify 8.6.98.900 (2026-12-05). Not yet verified with a capture (M3).
-Class names below are jadx names from that build (obfuscated `p.*` names change between builds).
+How a head unit with the old "Spotify" source talks to the phone, as observed on the Bluetooth link
+between a Kenwood DMX5019DAB and a phone running a Spotify version from early 2022 (8.6.98), and
+as implemented by HU Bridge. Current Spotify versions no longer offer this service at all.
 
 ## Summary
 
 - Phone = **RFCOMM server** and **WAMP router**. Head unit = client, sends HELLO first.
-- Serialization: **MessagePack** (Jackson + msgpack-jackson), WAMP v2 message arrays.
-- Authentication: `wampcra`, but for Bluetooth the phone sends a fixed challenge with
-  `nonce = "dummy_nonce"` and only checks that the AUTHENTICATE signature is non-empty.
-  **No secret, no crypto check on either side** (as far as the phone is concerned).
-- The current Spotify (9.2.0) no longer calls `listenUsingRfcommWithServiceRecord`: the feature is removed, not just flagged off.
+- Serialization: **MessagePack**, WAMP v2 message arrays.
+- Authentication: `wampcra` with a fixed challenge (`nonce = "dummy_nonce"`). The phone does not
+  verify the signature; there is no shared secret.
+- The message set matches the public **Spotify App Remote SDK** protocol ("interapp"), which helps
+  with payload shapes.
 
 ## Transport
 
-Service: `com.spotify.mobile.android.spotlets.appprotocol.service.AppProtocolBluetoothService`.
-Started on `ACL_CONNECTED` (`BluetoothAclReceiver`). It opens **two** RFCOMM servers, SDP service name `"Spotify"`:
+SDP service name `"Spotify"`, UUID **`7FBE865E-518B-462A-B31B-90ACF6A472FC`**, RFCOMM.
+(The old app also registered a second UUID, `E3CCCCCD-33B7-457D-A03C-AA1C54BF617F`, with a plain
+length-prefixed framing; the Kenwood never asks for it.)
 
-| UUID | Framing | Class |
-|---|---|---|
-| `E3CCCCCD-33B7-457D-A03C-AA1C54BF617F` | A: length-prefixed | `p.csn` |
-| `7FBE865E-518B-462A-B31B-90ACF6A472FC` | B: HDLC-like with CRC + ACKs | `p.uaa` / `p.daa` (rx) / `p.laa` (tx) / `p.y9a` |
-
-**The Kenwood uses `7FBE…` (framing B)**, see capture section below.
-
-### Framing A (`E3CC…`)
-`int32 BE length` (0..120000) + payload. Nothing else.
-
-### Framing B (`7FBE…`)
+### Framing
 ```
 0x7E | type | seq | escaped( int32 BE len | payload | uint16 BE crc ) | 0x7C
 ```
 - Escaping: bytes `0x7C`, `0x7D`, `0x7E` → `0x7D, (b - 0x20)`. Receiver: after `0x7D`, take next byte `+ 0x20`.
-- CRC: CRC-16/CCITT-FALSE style (init `0xFFFF`, `p.uue.a()`), computed over
-  `type, seq, len(4 bytes), payload` (unescaped).
+- CRC-16 (init `0xFFFF`) over `type, seq, len(4 bytes), payload` (unescaped), per byte `b`:
   ```
   crc = ((crc << 8) | (crc >> 8)) & 0xFFFF
   crc ^= b
@@ -41,59 +32,30 @@ Started on `ACL_CONNECTED` (`BluetoothAclReceiver`). It opens **two** RFCOMM ser
   crc ^= (crc << 12) & 0xFFFF
   crc ^= (crc & 0xFF) << 5
   ```
-- `type 0` = data, `type 1` = ACK for `seq`. After each data frame the receiver sends an ACK (`p.iaa`);
-  the sender queues outgoing frames until the previous one is ACKed (`p.laa`, `p.haa`, `p.jaa`; details TBD).
-- Rx buffer 10000 bytes, tx buffer 200000 bytes.
+- `type 0` = data, `type 1` = ACK. Data frame `seq` alternates 0/1 per direction (alternating-bit
+  protocol); the receiver ACKs each data frame (`7E 01 <seq> 00000000 <crc> 7C`), and only one data frame
+  per direction is in flight. Unacknowledged frames are retransmitted (HU Bridge: timeout
+  `clamp(len / 35000 × 5000, 750, 5000)` ms, max 5 tries).
 
-## WAMP layer (`p.sbq`, serializer `p.utc` with `p.xbf` = msgpack ObjectMapper)
+## WAMP layer
 
 Messages the phone handles: HELLO(1), AUTHENTICATE(5), GOODBYE(6), SUBSCRIBE(32), UNSUBSCRIBE(34), CALL(48).
 Messages the phone sends: WELCOME(2), ABORT(3), CHALLENGE(4), GOODBYE(6), ERROR(8), SUBSCRIBED(33),
 UNSUBSCRIBED(35), RESULT(50), EVENT(36: `[36, subId, pubId, {}, [], payload]`).
 
-### Handshake
-1. HU → `[1, realm, HelloDetails]`. HelloDetails (`HelloDetailsAppProtocol$HelloDetails`):
-   `authid`, `authmethods[]`, `extras{}`, `info{ id, requiredFeatures[], … }`, `roles{}`.
-   If `info.requiredFeatures` is not a subset of our features → ABORT `com.spotify.error.unsupported_version`.
-2. If `authmethods` empty → WELCOME directly. Else method must be `wampcra` (Bluetooth), otherwise ABORT `wamp.error`.
-3. Phone → `[4, "wampcra", { challenge: "<JSON string of {nonce:"dummy_nonce", timestamp, authid, authmethod}>" }]`
-4. HU → `[5, signature, …]`; phone checks signature non-empty.
-5. Phone → `[2, sessionId, WelcomeDetails]` (fields TBD: `AppProtocol.WelcomeDetails`).
+## Observed session (Kenwood DMX5019DAB)
 
-Session wiring (`p.veg` case 3): connection type `"bluetooth"`, default handler (`com.spotify.*` core API),
-plus namespaces `com.spotify.superbird` (Car Thing) and `com.spotify.volume`.
-
-## API surface (strings in the old APK; to map to handlers)
-
-Calls: `get_player_state`, `get_current_track`, `get_current_context`, `get_track_elapsed`, `get_image`,
-`get_thumbnail_image`, `get_children_of_item`, `get_recommended_root_items`, `play_item`, `play_uri`,
-`play_spotify_uri`, `queue_spotify_uri`, `skip_next`, `skip_previous`, `skip_to_index`,
-`set_playback_position`, `seek_to_relative_position`, `set_shuffle`, `toggle_shuffle`, `set_repeat`,
-`toggle_repeat`, `get_saved`, `set_saved`, `get_rating`, `set_rating`, `get_capabilities`,
-`get_session_state`, `start_radio`, `log_message`, `com.spotify.volume.*` (all prefixed `com.spotify.`).
-
-Topics: `player_state`, `current_track`, `current_context`, `track_elapsed`, `shuffle`, `repeat`,
-`saved`, `rating`, `capabilities`, `session_state`, `status`, `com.spotify.volume.volume_state`.
-
-This matches the public **Spotify App Remote SDK** protocol, which helps with payload shapes.
-
-## Verified by capture (M1 log, 2026-12-05, Kenwood DMX5019DAB ↔ Galaxy A14 with Spotify 8.6.98)
-
-Decoder: `tools/decode_appprotocol.py <btsnoop.log> --channel 9`. 0 CRC errors over ~290 messages.
+Decoder for Bluetooth HCI logs: `tools/decode_appprotocol.py <btsnoop.log> --channel 9`.
 
 ### Discovery
 - The HU repeats an SDP ServiceSearchAttribute request **every 10 s** for
   `00000000-DECA-FADE-DECA-DEAFDECACAFE` (that is Apple's iAP2-over-BT UUID, not relevant), and once
-  for **`7FBE865E-518B-462A-B31B-90ACF6A472FC`** (framing B). The other Spotify UUID (`E3CC…`) is never asked for.
+  for **`7FBE865E-518B-462A-B31B-90ACF6A472FC`**.
 - Phone answers with the record: ServiceClass `7FBE…`, L2CAP + RFCOMM channel 9, name `"Spotify"`.
 - ~9 s after the SDP hit the HU opens RFCOMM and sends HELLO. So the HU is the RFCOMM client; we only need to
   register the SDP record and accept.
 
-### Framing B details
-- Data frame seq alternates 0/1 per direction (alternating-bit protocol). ACK frame = `7E 01 <seq> 00000000 <crc> 7C`.
-- A frame that isn't ACKed in time is retransmitted (seen: a 16 kB `get_image` RESULT sent twice ~3 s apart).
-
-### Handshake (as seen)
+### Handshake
 ```
 HU  → [1, "spotify", {roles:{subscriber:{},caller:{}}, authmethods:["wampcra"], authid:<32 hex>,
         info:{name:"CDU-520P", model:"XXX", id:<32 hex>, protocol_version:1,
@@ -129,7 +91,7 @@ Payload shapes (examples):
   Root items: `com.spotify.inter-app.home`, `com.spotify.recently-played`, `com.spotify.your-library`, …
   `image_id` may be a `spotify:image:…`, an `https://` URL or an `android.resource://` URI → `get_image` must handle all.
 
-### Browsing and playing (capture 2: `btsnoop_hci_playback.log`)
+### Browsing and playing
 ```
 HU → get_children_of_item {parent_id:"com.spotify.your-library", limit:30, offset:0}
 PH → {limit:30, offset:0, total:4, items:[your-playlists, your-albums, your-artists, your-podcasts]}
@@ -143,12 +105,10 @@ PH → RESULT {}  then EVENTs current_track / current_context / saved
 - `image_id` can be empty `""` (playlists without own cover).
 - The HU re-requests the same cover several times (`get_image` 4× for the same id) → cache in our app.
 
-## Open (next)
-- Exact ACK/retransmit/timeout rules in framing B.
+## Open
 - Payloads not yet seen: `alert`, `list:spotify` events.
-- ACK timeout value and retransmit limit (read `p.laa`/`p.haa`).
 
-## Mapping to the current Spotify app (MediaSession, S23 Ultra, Android 16, 2026-12-05)
+## Mapping to the current Spotify app
 
 `dumpsys media_session`: session `spotify-media-session`, rating type 2 (`RATING_HEART`), queue of 50 items.
 Supported actions: STOP, PAUSE, PLAY_PAUSE, SKIP_PREV, SKIP_NEXT, SEEK_TO, SET_RATING, PLAY_FROM_SEARCH,
@@ -166,11 +126,11 @@ start radio, cycle repeat.
 | `set_saved` | `setRating(Rating.newHeartRating())`, fallback: custom action "collection" |
 | `start_radio` | custom action "radio" |
 | `play_uri` / `play_item` (spotify: URI) | `playFromUri()` |
-| browse (`get_children_of_item`) | Spotify MediaBrowser (may be locked to allow-listed apps) or Web API (M6) |
+| browse (`get_children_of_item`, `get_recommended_root_items`) | App Remote SDK `ContentApi` (Spotify's MediaBrowser is locked to allow-listed apps) |
 
-Match custom actions by their action string, not the localized label (log the action ids in M5).
+Match custom actions by their action string, not the localized label.
 
-## Head-unit quirks found in car tests (Kenwood DMX5019DAB, 2026-12-05)
+## Head-unit quirks (Kenwood DMX5019DAB)
 - `get_recommended_root_items` must return the four fixed entries (`com.spotify.inter-app.home`,
   `com.spotify.recently-played`, `com.spotify.your-library`, `com.spotify.browse`). With other items
   (e.g. App Remote's home sections) the HU re-requests the root ~3×/s and its UI hangs.

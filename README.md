@@ -76,8 +76,12 @@ keyAlias=…
 keyPassword=…
 ```
 
-How the protocol works: [docs/PROTOCOL.md](docs/PROTOCOL.md). Development notes: [PLAN.md](PLAN.md).
+How the protocol works: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 This repository contains no Spotify code, APKs or Bluetooth captures.
+
+## Author
+
+Made with ♥ by DerMogga – [dermogga.com](https://dermogga.com)
 
 ## License
 

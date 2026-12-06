@@ -107,4 +107,5 @@
     <string name="delete_logs">Delete log files</string>
     <string name="logs_deleted">%1$d files deleted</string>
     <string name="share_log">Share log</string>
+    <string name="made_by">Made with ♥ by DerMogga · dermogga.com</string>
 </resources>

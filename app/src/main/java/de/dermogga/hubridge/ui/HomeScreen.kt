@@ -78,7 +78,7 @@ fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
                         item { SetupCard(s, a) }
                         item { SettingsCard(s, a) }
                         item { AdvancedCard(s, log, a) }
-                        item { VersionLine(s) }
+                        item { VersionLine(s, a) }
                     }
                 }
             } else {
@@ -88,7 +88,7 @@ fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
                     item { SetupCard(s, a) }
                     item { SettingsCard(s, a) }
                     item { AdvancedCard(s, log, a) }
-                    item { VersionLine(s) }
+                    item { VersionLine(s, a) }
                 }
             }
         }
@@ -96,12 +96,19 @@ fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
 }
 
 @Composable
-private fun VersionLine(s: AppState) = Text(
-    stringResource(R.string.version, s.version) + "\n" + s.deviceInfo,
-    style = MaterialTheme.typography.bodySmall,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp),
-)
+private fun VersionLine(s: AppState, a: Actions) = Column(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp)) {
+    Text(
+        stringResource(R.string.version, s.version) + "\n" + s.deviceInfo,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.made_by),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable { a.openWebsite() }.padding(vertical = 8.dp),
+    )
+}
 
 @Composable
 private fun NowPlayingCard(s: AppState) {

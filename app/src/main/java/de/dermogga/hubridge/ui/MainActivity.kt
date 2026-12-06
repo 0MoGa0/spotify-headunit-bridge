@@ -77,6 +77,7 @@ interface Actions {
     fun setLogToFile(on: Boolean)
     fun deleteLogs()
     fun shareLog()
+    fun openWebsite()
 }
 
 class MainActivity : ComponentActivity(), Actions {
@@ -301,6 +302,9 @@ class MainActivity : ComponentActivity(), Actions {
         AppLog.setFileLogging(this, on)
         refresh()
     }
+
+    override fun openWebsite() =
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dermogga.com")))
 
     override fun shareLog() {
         val f = AppLog.fileForSharing(this)

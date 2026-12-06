@@ -34,3 +34,6 @@ app/libs/*.aar
 keystore.properties
 *.jks
 *.keystore
+
+# Personal development notes (not public)
+PLAN.md
