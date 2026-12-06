@@ -6,7 +6,10 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import de.dermogga.hubridge.R
 
 /** One thing the user has to allow; shared by the wizard and the home checklist. */
 data class SetupItem(
@@ -20,38 +23,27 @@ data class SetupItem(
     val action: () -> Unit,
 )
 
+@Composable
 fun setupItems(s: AppState, a: Actions) = listOf(
     SetupItem(
-        Icons.Rounded.Bluetooth, "Bluetooth & Benachrichtigungen",
-        "Damit sich die App beim Radio als „Spotify“ melden kann und in der Benachrichtigungsleiste " +
-            "anzeigt, ob sie läuft.",
-        null, s.runtimePermissions, true, "Erlauben", a::requestRuntimePermissions,
+        Icons.Rounded.Bluetooth, stringResource(R.string.perm_title), stringResource(R.string.perm_why),
+        null, s.runtimePermissions, true, stringResource(R.string.allow), a::requestRuntimePermissions,
     ),
     SetupItem(
-        Icons.Rounded.NotificationsActive, "Zugriff auf Spotify",
-        "So sieht die App, was Spotify gerade spielt, und gibt Play, Pause, Vor und Zurück vom Radio " +
-            "weiter. Android nennt das „Benachrichtigungszugriff“. Andere Benachrichtigungen werden " +
-            "weder gelesen noch gespeichert.",
-        "In der Liste „HU Bridge“ einschalten.", s.notificationAccess, true, "Einstellungen öffnen",
+        Icons.Rounded.NotificationsActive, stringResource(R.string.listener_title), stringResource(R.string.listener_why),
+        stringResource(R.string.listener_hint), s.notificationAccess, true, stringResource(R.string.open_settings),
         a::openNotificationAccess,
     ),
     SetupItem(
-        Icons.Rounded.LibraryMusic, "Mit Spotify verbinden",
-        "Für Bibliothek, Playlists, Cover und das Herz am Radio. Die Anmeldung läuft über die " +
-            "Spotify-App, dein Passwort sieht die Bridge nie.",
-        null, s.spotifyAuthorized, false, "Verbinden", a::authorizeSpotify,
+        Icons.Rounded.LibraryMusic, stringResource(R.string.auth_title), stringResource(R.string.auth_why),
+        null, s.spotifyAuthorized, false, stringResource(R.string.connect), a::authorizeSpotify,
     ),
     SetupItem(
-        Icons.Rounded.OpenInNew, "Spotify automatisch öffnen",
-        "Nach einem Neustart des Handys muss Spotify einmal geöffnet werden, bevor es abspielen kann. " +
-            "Mit dieser Erlaubnis übernimmt die Bridge das, sobald du im Auto auf Play drückst.",
-        "„HU Bridge“ wählen und „Über anderen Apps einblenden“ aktivieren.", s.overlay, false,
-        "Erlauben", a::openOverlaySettings,
+        Icons.Rounded.OpenInNew, stringResource(R.string.overlay_title), stringResource(R.string.overlay_why),
+        stringResource(R.string.overlay_hint), s.overlay, false, stringResource(R.string.allow), a::openOverlaySettings,
     ),
     SetupItem(
-        Icons.Rounded.BatteryChargingFull, "Im Hintergrund weiterlaufen",
-        "Sonst beendet Android die Bridge nach einer Weile, und das Radio findet Spotify nicht mehr. " +
-            "Der Mehrverbrauch ist gering: Die Bridge wartet nur auf das Radio.",
-        null, s.battery, false, "Ausnahme erlauben", a::requestBatteryExemption,
+        Icons.Rounded.BatteryChargingFull, stringResource(R.string.battery_title), stringResource(R.string.battery_why),
+        null, s.battery, false, stringResource(R.string.battery_action), a::requestBatteryExemption,
     ),
 )

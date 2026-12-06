@@ -55,13 +55,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import de.dermogga.hubridge.R
 import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
-    Scaffold(topBar = { TopAppBar(title = { Text("HU Bridge") }) }) { inner ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { inner ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding())) {
             val pad = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = inner.calculateBottomPadding() + 24.dp)
             val gap = Arrangement.spacedBy(16.dp)
@@ -74,6 +76,7 @@ fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = pad, verticalArrangement = gap) {
                         item { SetupCard(s, a) }
+                        item { SettingsCard(s, a) }
                         item { AdvancedCard(s, log, a) }
                         item { VersionLine(s) }
                     }
@@ -83,6 +86,7 @@ fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
                     item { StatusCard(s, a) }
                     item { NowPlayingCard(s) }
                     item { SetupCard(s, a) }
+                    item { SettingsCard(s, a) }
                     item { AdvancedCard(s, log, a) }
                     item { VersionLine(s) }
                 }
@@ -93,7 +97,7 @@ fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
 
 @Composable
 private fun VersionLine(s: AppState) = Text(
-    "Version ${s.version}",
+    stringResource(R.string.version, s.version),
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp),
@@ -107,7 +111,7 @@ private fun NowPlayingCard(s: AppState) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("Spotify", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.np_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -124,11 +128,11 @@ private fun NowPlayingCard(s: AppState) {
                 }
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     when {
-                        !s.running -> Hint("Die Bridge ist aus.")
-                        np == null || np.title.isEmpty() -> Hint("Spotify spielt gerade nichts. Die Bridge öffnet Spotify, sobald du am Radio Play drückst.")
+                        !s.running -> Hint(stringResource(R.string.np_bridge_off))
+                        np == null || np.title.isEmpty() -> Hint(stringResource(R.string.np_nothing))
                         else -> {
                             Text(
-                                if (np.playing) "Läuft gerade" else "Pausiert",
+                                if (np.playing) stringResource(R.string.np_playing) else stringResource(R.string.np_paused),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -150,13 +154,13 @@ private fun Hint(text: String) =
 @Composable
 private fun StatusCard(s: AppState, a: Actions) {
     val (icon, title, text) = when {
-        !s.enabled -> Triple(Icons.Rounded.PowerSettingsNew, "Ausgeschaltet",
-            "Die Bridge läuft nicht und startet auch nicht automatisch.")
-        !s.running -> Triple(Icons.Rounded.PowerSettingsNew, "Startet …", "Einen Moment.")
-        s.headUnit != null -> Triple(Icons.Rounded.BluetoothConnected, "Verbunden",
-            "Mit ${s.headUnit}. Spotify wird über das Radio gesteuert.")
-        else -> Triple(Icons.Rounded.BluetoothSearching, "Bereit",
-            "Wartet auf das Radio. Dort die Quelle „Spotify“ wählen.")
+        !s.enabled -> Triple(Icons.Rounded.PowerSettingsNew, stringResource(R.string.st_off),
+            stringResource(R.string.st_off_text))
+        !s.running -> Triple(Icons.Rounded.PowerSettingsNew, stringResource(R.string.st_starting), stringResource(R.string.st_starting_text))
+        s.headUnit != null -> Triple(Icons.Rounded.BluetoothConnected, stringResource(R.string.st_connected),
+            stringResource(R.string.st_connected_text, s.headUnit))
+        else -> Triple(Icons.Rounded.BluetoothSearching, stringResource(R.string.st_ready),
+            stringResource(R.string.st_ready_text))
     }
     val active = s.enabled && s.running
     val container by animateColorAsState(
@@ -193,19 +197,19 @@ private fun SetupCard(s: AppState, a: Actions) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(vertical = 12.dp)) {
             Text(
-                "Einrichtung", style = MaterialTheme.typography.titleMedium,
+                stringResource(R.string.setup), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
             if (open.isEmpty()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CheckCircle, null, tint = Ok)
-                    Text("Alles erledigt", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.all_done), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
                 open.forEach { ChecklistRow(it, it.action) }
             }
             TextButton(onClick = a::restartSetup, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text("Assistent erneut öffnen")
+                Text(stringResource(R.string.reopen_setup))
             }
         }
     }
@@ -220,16 +224,16 @@ private fun AdvancedCard(s: AppState, log: List<String>, a: Actions) {
                 Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Erweitert", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.advanced), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
             }
             AnimatedVisibility(expanded) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Testdaten statt Spotify", style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.fake), style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Zum Testen des Radios ohne Spotify",
+                                stringResource(R.string.fake_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -237,7 +241,7 @@ private fun AdvancedCard(s: AppState, log: List<String>, a: Actions) {
                         Switch(checked = s.fakeData, onCheckedChange = a::setFakeData)
                     }
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                    Text("Protokoll", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.log), style = MaterialTheme.typography.bodyLarge)
                     s.logPath?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

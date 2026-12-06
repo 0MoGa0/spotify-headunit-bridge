@@ -20,8 +20,11 @@ import androidx.compose.runtime.setValue
 import com.spotify.sdk.android.auth.AuthorizationClient
 import com.spotify.sdk.android.auth.AuthorizationRequest
 import com.spotify.sdk.android.auth.AuthorizationResponse
+import de.dermogga.hubridge.R
 import de.dermogga.hubridge.backend.NowPlaying
+import de.dermogga.hubridge.backend.SpotifyLauncher
 import de.dermogga.hubridge.backend.SpotifyRemote
+import de.dermogga.hubridge.service.Lang
 import de.dermogga.hubridge.service.AppLog
 import de.dermogga.hubridge.service.BridgeService
 import kotlinx.coroutines.delay
@@ -42,6 +45,8 @@ data class AppState(
     val version: String = "",
     val logPath: String? = null,
     val nowPlaying: NowPlaying? = null,
+    val language: String = Lang.EN,
+    val spotifyToBackground: Boolean = true,
 )
 
 /** Everything the UI can ask the activity to do. */
@@ -55,6 +60,8 @@ interface Actions {
     fun setFakeData(on: Boolean)
     fun finishSetup()
     fun restartSetup()
+    fun setLanguage(tag: String)
+    fun setSpotifyToBackground(on: Boolean)
 }
 
 class MainActivity : ComponentActivity(), Actions {
@@ -73,7 +80,7 @@ class MainActivity : ComponentActivity(), Actions {
             when (resp.type) {
                 AuthorizationResponse.Type.TOKEN -> {
                     AppLog.log("Spotify authorization OK, testing App Remote …")
-                    authMessage = "Verbindung wird geprüft …"
+                    authMessage = getString(R.string.auth_checking)
                     SpotifyRemote.authorize(this) { ok, msg ->
                         AppLog.log((if (ok) "OK: " else "App Remote Fehler: ") + msg)
                         runOnUiThread { authMessage = if (ok) null else msg; refresh() }
@@ -81,15 +88,18 @@ class MainActivity : ComponentActivity(), Actions {
                 }
                 AuthorizationResponse.Type.ERROR -> {
                     AppLog.log("Spotify authorization error: ${resp.error}")
-                    authMessage = "Fehler: ${resp.error}"
+                    authMessage = getString(R.string.auth_error, resp.error)
                 }
                 else -> authMessage = null
             }
         }
 
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(Lang.wrap(base))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Lang.init(this)
         AppLog.init(this)
         refresh()
         setContent {
@@ -136,6 +146,8 @@ class MainActivity : ComponentActivity(), Actions {
             version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
             logPath = AppLog.file?.absolutePath,
             nowPlaying = if (BridgeService.running) NowPlaying.current else null,
+            language = Lang.current(this),
+            spotifyToBackground = prefs.getBoolean(SpotifyLauncher.PREF_TO_BACKGROUND, true),
         )
     }
 
@@ -203,6 +215,20 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun restartSetup() {
         prefs.edit().putBoolean("setup_done", false).apply()
+        refresh()
+    }
+
+    override fun setLanguage(tag: String) {
+        Lang.set(this, tag)
+        // Android 13+ applies it app-wide (activity and service) by itself.
+        if (Build.VERSION.SDK_INT < 33) {
+            recreate()
+            if (BridgeService.running) { BridgeService.stop(this); BridgeService.start(this) }
+        }
+    }
+
+    override fun setSpotifyToBackground(on: Boolean) {
+        prefs.edit().putBoolean(SpotifyLauncher.PREF_TO_BACKGROUND, on).apply()
         refresh()
     }
 

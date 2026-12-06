@@ -48,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import de.dermogga.hubridge.R
 
 /** Page 0 = welcome, 1..n = setup items, n+1 = summary. */
 @Composable
@@ -67,7 +69,7 @@ fun SetupWizard(s: AppState, authMessage: String?, a: Actions) {
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             Text(
-                if (page in 1..items.size) "Schritt $page von ${items.size}" else " ",
+                if (page in 1..items.size) stringResource(R.string.step_of, page, items.size) else " ",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -86,7 +88,7 @@ fun SetupWizard(s: AppState, authMessage: String?, a: Actions) {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = if (wide) 16.dp else 32.dp),
                 ) {
                     when (p) {
-                        0 -> Welcome(s, wide)
+                        0 -> Welcome(s, a, wide)
                         last -> Summary(items, wide)
                         else -> StepPage(items[p - 1], if (p == 3) authMessage else null, wide)
                     }
@@ -94,17 +96,17 @@ fun SetupWizard(s: AppState, authMessage: String?, a: Actions) {
             }
             // Navigation
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (page > 0) TextButton(onClick = { page-- }) { Text("Zurück") }
+                if (page > 0) TextButton(onClick = { page-- }) { Text(stringResource(R.string.back)) }
                 Spacer(Modifier.weight(1f))
                 when (page) {
-                    0 -> Button(onClick = { page++ }) { Text("Los geht’s") }
-                    last -> Button(onClick = a::finishSetup) { Text("Bridge starten") }
+                    0 -> Button(onClick = { page++ }) { Text(stringResource(R.string.start_setup)) }
+                    last -> Button(onClick = a::finishSetup) { Text(stringResource(R.string.start_bridge)) }
                     else -> {
                         val item = items[page - 1]
                         if (item.done) {
-                            Button(onClick = { page++ }) { Text("Weiter") }
+                            Button(onClick = { page++ }) { Text(stringResource(R.string.next)) }
                         } else {
-                            TextButton(onClick = { page++ }) { Text(if (item.required) "Überspringen" else "Später") }
+                            TextButton(onClick = { page++ }) { Text(if (item.required) stringResource(R.string.skip) else stringResource(R.string.later)) }
                             Spacer(Modifier.width(8.dp))
                             Button(onClick = item.action) { Text(item.actionLabel) }
                         }
@@ -140,23 +142,23 @@ private fun BigIcon(icon: ImageVector) {
 }
 
 @Composable
-private fun Welcome(s: AppState, wide: Boolean) = Page(wide, {
+private fun Welcome(s: AppState, a: Actions, wide: Boolean) = Page(wide, {
     BigIcon(Icons.Rounded.DirectionsCar)
     Spacer(Modifier.height(24.dp))
-    Text("Spotify fürs alte Autoradio", style = MaterialTheme.typography.headlineMedium)
+    Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
 }) {
     Text(
-        "Ältere Radios wie das Kenwood DMX5019DAB hatten eine eigene Quelle „Spotify“ mit Titelanzeige, " +
-            "Cover und Bibliothek. Aktuelle Spotify-Versionen unterstützen das nicht mehr.\n\n" +
-            "HU Bridge übernimmt diese Aufgabe: Sie meldet sich beim Radio als Spotify und reicht alles " +
-            "an die normale Spotify-App weiter.\n\n" +
-            "Dafür braucht sie ein paar Erlaubnisse. Der Assistent erklärt kurz, wofür.",
+        stringResource(R.string.welcome_text),
         style = MaterialTheme.typography.bodyLarge,
     )
     if (!s.spotifyInstalled) {
         Spacer(Modifier.height(16.dp))
-        Notice(Icons.Rounded.WarningAmber, "Spotify ist auf diesem Gerät nicht installiert. Bitte zuerst installieren und anmelden.")
+        Notice(Icons.Rounded.WarningAmber, stringResource(R.string.spotify_missing))
     }
+    Spacer(Modifier.height(24.dp))
+    Text(stringResource(R.string.language), style = MaterialTheme.typography.labelLarge)
+    Spacer(Modifier.height(8.dp))
+    LanguageSelector(s, a)
 }
 
 @Composable
@@ -166,7 +168,7 @@ private fun StepPage(item: SetupItem, message: String?, wide: Boolean) = Page(wi
     Text(item.title, style = MaterialTheme.typography.headlineMedium)
     Spacer(Modifier.height(4.dp))
     Text(
-        if (item.required) "Erforderlich" else "Empfohlen",
+        if (item.required) stringResource(R.string.required) else stringResource(R.string.recommended),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
     )
@@ -177,7 +179,7 @@ private fun StepPage(item: SetupItem, message: String?, wide: Boolean) = Page(wi
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.CheckCircle, null, tint = Ok)
             Spacer(Modifier.width(8.dp))
-            Text("Erledigt", color = Ok, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.done), color = Ok, fontWeight = FontWeight.SemiBold)
         }
     } else {
         item.hint?.let { Spacer(Modifier.height(16.dp)); Notice(Icons.Rounded.Info, it) }
@@ -191,7 +193,7 @@ private fun Summary(items: List<SetupItem>, wide: Boolean) {
   Page(wide, {
     BigIcon(if (missingRequired) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle)
     Spacer(Modifier.height(24.dp))
-    Text(if (missingRequired) "Fast fertig" else "Alles bereit", style = MaterialTheme.typography.headlineMedium)
+    Text(if (missingRequired) stringResource(R.string.almost_done) else stringResource(R.string.all_set), style = MaterialTheme.typography.headlineMedium)
   }) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -200,10 +202,7 @@ private fun Summary(items: List<SetupItem>, wide: Boolean) {
     }
     Spacer(Modifier.height(16.dp))
     Text(
-        (if (missingRequired) "Ohne die erforderlichen Schritte kann die Bridge nicht arbeiten. Du kannst sie " +
-            "später auf dem Startbildschirm nachholen.\n\n" else "") +
-            "Ab jetzt startet die Bridge automatisch mit dem Handy. Im Auto einfach am Radio die Quelle " +
-            "„Spotify“ wählen.",
+        (if (missingRequired) stringResource(R.string.summary_missing) else "") + stringResource(R.string.summary_text),
         style = MaterialTheme.typography.bodyLarge,
     )
   }
@@ -223,7 +222,7 @@ fun ChecklistRow(item: SetupItem, onClick: (() -> Unit)? = null) {
         Column(Modifier.weight(1f)) {
             Text(item.title, style = MaterialTheme.typography.bodyLarge)
             if (!item.done) Text(
-                if (item.required) "Erforderlich" else "Empfohlen",
+                if (item.required) stringResource(R.string.required) else stringResource(R.string.recommended),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

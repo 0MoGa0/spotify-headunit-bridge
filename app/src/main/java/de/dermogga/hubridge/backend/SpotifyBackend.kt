@@ -17,6 +17,7 @@ import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
+import de.dermogga.hubridge.R
 import de.dermogga.hubridge.service.SessionListenerService
 
 /**
@@ -333,7 +334,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         "saved" -> mapOf("can_save" to canSave(), "saved" to isSaved(), "uri" to trackUri())
         "rating" -> mapOf("rating" to 0)
         "status" -> if (controller == null)
-            mapOf("code" to 1, "short_text" to "Spotify nicht aktiv", "long_text" to "Play drücken, um Spotify zu starten")
+            mapOf("code" to 1, "short_text" to context.getString(R.string.hu_spotify_inactive), "long_text" to context.getString(R.string.hu_press_play))
         else mapOf("code" to 0, "short_text" to "", "long_text" to "")
         "track_elapsed" -> {
             val d = durationMs(); val p = positionMs()
@@ -347,7 +348,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         val uri = trackUri()
         val title = m?.getString(MediaMetadataCompat.METADATA_KEY_TITLE)
             ?: m?.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE)
-            ?: if (controller == null) "Spotify nicht aktiv" else ""
+            ?: if (controller == null) context.getString(R.string.hu_spotify_inactive) else ""
         val artist = m?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST)
             ?: m?.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE) ?: ""
         val album = m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM) ?: ""
@@ -480,6 +481,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
 
     /** Main thread: called whenever Spotify's state changes. */
     private fun maybeDeferredPlay() {
+        if (controller != null && canPlay()) launcher.spotifyReady()
         if (pendingPlayUntil == 0L) return
         if (SystemClock.elapsedRealtime() > pendingPlayUntil) { pendingPlayUntil = 0; return }
         val tc = controller?.transportControls ?: return
@@ -582,7 +584,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             linkedMapOf(
                 "available_offline" to false, "has_children" to false, "id" to "hubridge:unavailable",
                 "image_id" to "", "metadata" to emptyMap<String, Any>(), "playable" to false,
-                "subtitle" to "In der App „Mit Spotify verbinden“ tippen", "title" to "Bibliothek nicht verfügbar",
+                "subtitle" to context.getString(R.string.hu_library_hint), "title" to context.getString(R.string.hu_library_unavailable),
                 "uri" to "hubridge:unavailable",
             )
         ), 0, 50
@@ -618,10 +620,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         )
         return listResult(
             listOf(
-                root("com.spotify.inter-app.home", "Start", "ic_eis_home", false),
-                root("com.spotify.recently-played", "Zuletzt gespielt", "ic_eis_recently_played", false),
-                root("com.spotify.your-library", "Bibliothek", "ic_eis_your_library", true),
-                root("com.spotify.browse", "Browse", "ic_eis_browse", false),
+                root("com.spotify.inter-app.home", context.getString(R.string.hu_home), "ic_eis_home", false),
+                root("com.spotify.recently-played", context.getString(R.string.hu_recent), "ic_eis_recently_played", false),
+                root("com.spotify.your-library", context.getString(R.string.hu_library), "ic_eis_your_library", true),
+                root("com.spotify.browse", context.getString(R.string.hu_browse), "ic_eis_browse", false),
             ), 0, 4
         )
     }

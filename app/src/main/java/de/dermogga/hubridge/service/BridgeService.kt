@@ -86,13 +86,16 @@ class BridgeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Lang.wrap(base))
+
     override fun onCreate() {
         super.onCreate()
+        Lang.init(this)
         AppLog.init(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        goForeground("Wartet auf Head Unit …")
+        goForeground(getString(R.string.notif_waiting))
         if (backend == null) backend = createBackend()
         if (acceptThread == null) startServer()
         return START_STICKY
@@ -135,7 +138,7 @@ class BridgeService : Service() {
                     val dev = socket.remoteDevice
                     AppLog.log("RFCOMM connection from ${dev.name ?: "?"}")
                     headUnit = dev.name ?: "Head Unit"
-                    updateNotification("Verbunden mit $headUnit")
+                    updateNotification(getString(R.string.notif_connected, headUnit))
                     val link = FramedLink(socket.inputStream, socket.outputStream, AppLog::log)
                     val router = WampRouter(link, backend!!, AppLog::log)
                     activeLinks += link
@@ -146,7 +149,7 @@ class BridgeService : Service() {
                         if (activeLinks.isEmpty()) headUnit = null
                         routerOnClosed?.invoke()
                         try { socket.close() } catch (_: IOException) {}
-                        if (!stopping) updateNotification("Wartet auf Head Unit …")
+                        if (!stopping) updateNotification(getString(R.string.notif_waiting))
                     }
                 } catch (e: IOException) {
                     if (stopping) break
@@ -166,7 +169,7 @@ class BridgeService : Service() {
     private fun goForeground(text: String) {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Head-Unit-Bridge", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
         }
         val n = buildNotification(text)
         if (Build.VERSION.SDK_INT >= 29) {
@@ -185,7 +188,7 @@ class BridgeService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setContentTitle("Spotify Head-Unit-Bridge")
+        return b.setContentTitle(getString(R.string.notif_title))
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pi)
