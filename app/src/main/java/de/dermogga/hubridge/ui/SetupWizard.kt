@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +59,8 @@ fun SetupWizard(s: AppState, authMessage: String?, a: Actions) {
     BackHandler(enabled = page > 0) { page-- }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+      BoxWithConstraints {
+        val wide = maxWidth >= 600.dp
         Column(Modifier.safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
             LinearProgressIndicator(
                 progress = { page / last.toFloat() },
@@ -80,12 +83,12 @@ fun SetupWizard(s: AppState, authMessage: String?, a: Actions) {
                 label = "page",
             ) { p ->
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 32.dp),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = if (wide) 16.dp else 32.dp),
                 ) {
                     when (p) {
-                        0 -> Welcome(s)
-                        last -> Summary(items)
-                        else -> StepPage(items[p - 1], if (p == 3) authMessage else null)
+                        0 -> Welcome(s, wide)
+                        last -> Summary(items, wide)
+                        else -> StepPage(items[p - 1], if (p == 3) authMessage else null, wide)
                     }
                 }
             }
@@ -109,6 +112,20 @@ fun SetupWizard(s: AppState, authMessage: String?, a: Actions) {
                 }
             }
         }
+      }
+    }
+}
+
+/** Portrait: header above body. Landscape: header left, body right. */
+@Composable
+private fun Page(wide: Boolean, header: @Composable () -> Unit, body: @Composable () -> Unit) {
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Column(Modifier.weight(0.4f)) { header() }
+            Column(Modifier.weight(0.6f)) { body() }
+        }
+    } else {
+        Column { header(); Spacer(Modifier.height(16.dp)); body() }
     }
 }
 
@@ -123,11 +140,11 @@ private fun BigIcon(icon: ImageVector) {
 }
 
 @Composable
-private fun Welcome(s: AppState) {
+private fun Welcome(s: AppState, wide: Boolean) = Page(wide, {
     BigIcon(Icons.Rounded.DirectionsCar)
     Spacer(Modifier.height(24.dp))
     Text("Spotify fürs alte Autoradio", style = MaterialTheme.typography.headlineMedium)
-    Spacer(Modifier.height(16.dp))
+}) {
     Text(
         "Ältere Radios wie das Kenwood DMX5019DAB hatten eine eigene Quelle „Spotify“ mit Titelanzeige, " +
             "Cover und Bibliothek. Aktuelle Spotify-Versionen unterstützen das nicht mehr.\n\n" +
@@ -143,7 +160,7 @@ private fun Welcome(s: AppState) {
 }
 
 @Composable
-private fun StepPage(item: SetupItem, message: String?) {
+private fun StepPage(item: SetupItem, message: String?, wide: Boolean) = Page(wide, {
     BigIcon(item.icon)
     Spacer(Modifier.height(24.dp))
     Text(item.title, style = MaterialTheme.typography.headlineMedium)
@@ -153,7 +170,7 @@ private fun StepPage(item: SetupItem, message: String?) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
     )
-    Spacer(Modifier.height(16.dp))
+}) {
     Text(item.why, style = MaterialTheme.typography.bodyLarge)
     if (item.done) {
         Spacer(Modifier.height(24.dp))
@@ -169,13 +186,14 @@ private fun StepPage(item: SetupItem, message: String?) {
 }
 
 @Composable
-private fun Summary(items: List<SetupItem>) {
-    val missingRequired = items.any { it.required && !it.done }
+private fun Summary(items: List<SetupItem>, wide: Boolean) {
+  val missingRequired = items.any { it.required && !it.done }
+  Page(wide, {
     BigIcon(if (missingRequired) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle)
     Spacer(Modifier.height(24.dp))
     Text(if (missingRequired) "Fast fertig" else "Alles bereit", style = MaterialTheme.typography.headlineMedium)
-    Spacer(Modifier.height(16.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+  }) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(vertical = 8.dp)) {
             items.forEach { ChecklistRow(it) }
         }
@@ -188,6 +206,7 @@ private fun Summary(items: List<SetupItem>) {
             "„Spotify“ wählen.",
         style = MaterialTheme.typography.bodyLarge,
     )
+  }
 }
 
 @Composable

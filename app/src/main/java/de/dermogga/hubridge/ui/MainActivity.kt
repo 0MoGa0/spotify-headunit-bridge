@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import com.spotify.sdk.android.auth.AuthorizationClient
 import com.spotify.sdk.android.auth.AuthorizationRequest
 import com.spotify.sdk.android.auth.AuthorizationResponse
+import de.dermogga.hubridge.backend.NowPlaying
 import de.dermogga.hubridge.backend.SpotifyRemote
 import de.dermogga.hubridge.service.AppLog
 import de.dermogga.hubridge.service.BridgeService
@@ -40,6 +41,7 @@ data class AppState(
     val setupDone: Boolean = false,
     val version: String = "",
     val logPath: String? = null,
+    val nowPlaying: NowPlaying? = null,
 )
 
 /** Everything the UI can ask the activity to do. */
@@ -133,6 +135,7 @@ class MainActivity : ComponentActivity(), Actions {
             setupDone = prefs.getBoolean("setup_done", false),
             version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
             logPath = AppLog.file?.absolutePath,
+            nowPlaying = if (BridgeService.running) NowPlaying.current else null,
         )
     }
 

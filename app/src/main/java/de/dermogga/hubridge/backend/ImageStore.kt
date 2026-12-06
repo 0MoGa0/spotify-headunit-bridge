@@ -43,16 +43,19 @@ class ImageStore(private val context: Context, private val log: (String) -> Unit
      * bitmap from the MediaSession → placeholder. Only loader results are cached, so a
      * fallback can still be replaced by the real image on the next request.
      */
-    fun jpeg(id: String, size: Int): ByteArray {
+    fun jpeg(id: String, size: Int): ByteArray = jpegFinal(id, size).first
+
+    /** Like [jpeg]; second = true if it is the real image (not a fallback/placeholder). */
+    fun jpegFinal(id: String, size: Int): Pair<ByteArray, Boolean> {
         val key = "$id@$size"
-        synchronized(this) { jpegs[key]?.let { return it } }
+        synchronized(this) { jpegs[key]?.let { return it to true } }
         load(id, size)?.let { src ->
             val out = encode(src, size)
             synchronized(this) { jpegs[key] = out }
-            return out
+            return out to true
         }
         val fallback = synchronized(this) { bitmaps[id] }
-        return encode(fallback ?: placeholder(size), size)
+        return encode(fallback ?: placeholder(size), size) to false
     }
 
     private fun load(id: String, size: Int): Bitmap? {

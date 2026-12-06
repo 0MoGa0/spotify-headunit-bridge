@@ -5,7 +5,15 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,28 +62,90 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun HomeScreen(s: AppState, log: List<String>, a: Actions) {
     Scaffold(topBar = { TopAppBar(title = { Text("HU Bridge") }) }) { inner ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp,
-                top = inner.calculateTopPadding() + 8.dp, bottom = inner.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item { StatusCard(s, a) }
-            item { SetupCard(s, a) }
-            item { AdvancedCard(s, log, a) }
-            item {
-                Text(
-                    "Version ${s.version}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding())) {
+            val pad = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = inner.calculateBottomPadding() + 24.dp)
+            val gap = Arrangement.spacedBy(16.dp)
+            if (maxWidth >= 600.dp) {
+                // Landscape / tablet: status and music left, settings right; each side scrolls.
+                Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                    LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = pad, verticalArrangement = gap) {
+                        item { StatusCard(s, a) }
+                        item { NowPlayingCard(s) }
+                    }
+                    LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = pad, verticalArrangement = gap) {
+                        item { SetupCard(s, a) }
+                        item { AdvancedCard(s, log, a) }
+                        item { VersionLine(s) }
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = gap) {
+                    item { StatusCard(s, a) }
+                    item { NowPlayingCard(s) }
+                    item { SetupCard(s, a) }
+                    item { AdvancedCard(s, log, a) }
+                    item { VersionLine(s) }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun VersionLine(s: AppState) = Text(
+    "Version ${s.version}",
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp),
+)
+
+@Composable
+private fun NowPlayingCard(s: AppState) {
+    val np = s.nowPlaying
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Spotify", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(96.dp).clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val art = np?.art
+                    if (art != null && !art.isRecycled) {
+                        Image(art.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    when {
+                        !s.running -> Hint("Die Bridge ist aus.")
+                        np == null || np.title.isEmpty() -> Hint("Spotify spielt gerade nichts. Die Bridge öffnet Spotify, sobald du am Radio Play drückst.")
+                        else -> {
+                            Text(
+                                if (np.playing) "Läuft gerade" else "Pausiert",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(np.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(np.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String) =
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun StatusCard(s: AppState, a: Actions) {
@@ -93,7 +163,7 @@ private fun StatusCard(s: AppState, a: Actions) {
         if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         label = "status",
     )
-    Card(colors = CardDefaults.cardColors(containerColor = container)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = container)) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(56.dp).background(
@@ -120,7 +190,7 @@ private fun StatusCard(s: AppState, a: Actions) {
 private fun SetupCard(s: AppState, a: Actions) {
     val items = setupItems(s, a)
     val open = items.filter { !it.done }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(vertical = 12.dp)) {
             Text(
                 "Einrichtung", style = MaterialTheme.typography.titleMedium,
@@ -144,7 +214,7 @@ private fun SetupCard(s: AppState, a: Actions) {
 @Composable
 private fun AdvancedCard(s: AppState, log: List<String>, a: Actions) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(16.dp),

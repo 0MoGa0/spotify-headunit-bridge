@@ -26,6 +26,13 @@ import de.dermogga.hubridge.service.SessionListenerService
  * Threads: MediaController callbacks run on the main thread; topicValue()/call() run on the
  * session's "wamp" thread.
  */
+/** What Spotify is playing, for the app's UI (written by the backend, polled by the UI). */
+data class NowPlaying(val title: String, val artist: String, val art: Bitmap?, val playing: Boolean) {
+    companion object {
+        @Volatile var current: NowPlaying? = null
+    }
+}
+
 class SpotifyBackend(private val context: Context, private val log: (String) -> Unit) : Backend {
 
     companion object {
@@ -63,6 +70,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     fun start() = main.post { attach() }
 
     override fun close() {
+        NowPlaying.current = null
         main.post {
             if (listening) msm.removeOnActiveSessionsChangedListener(sessionsListener)
             listening = false
@@ -90,10 +98,11 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         if (s == null) {
             if (controller != null) {
                 log("Spotify session gone")
+                spotifyDied()
                 controller?.unregisterCallback(callback)
                 controller = null
                 sessionToken = null
-                md = null; st = null; artId = ""
+                md = null; st = null; artId = ""; NowPlaying.current = null
                 notifyChanged(*ALL_TOPICS)
             }
             return
@@ -129,6 +138,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             }
             controller?.let { dumpDiagnostics(it, force = false) }
             maybeDeferredPlay()
+            NowPlaying.current = NowPlaying.current?.copy(playing = isPlaying())
             notifyChanged("playback_speed", "current_track", "saved")
         }
         override fun onShuffleModeChanged(shuffleMode: Int) = notifyChanged("shuffle", "current_context")
@@ -136,10 +146,11 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         override fun onQueueTitleChanged(title: CharSequence?) = notifyChanged("current_context")
         override fun onSessionDestroyed() {
             log("Spotify session destroyed")
+            spotifyDied()
             controller?.unregisterCallback(this)
             controller = null
             sessionToken = null
-            md = null; st = null; artId = ""
+            md = null; st = null; artId = ""; NowPlaying.current = null
             notifyChanged(*ALL_TOPICS)
         }
     }
@@ -156,9 +167,14 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         }
     }
 
+    override fun onHeadUnitDisconnected() {
+        headUnitConnected = false
+    }
+
     override fun onHeadUnitConnected(info: Map<String, Any?>) {
         (info["default_image_width"] as? Number)?.let { imageSize = it.toInt() }
         log("Head unit: ${info["name"]} (protocol ${info["protocol_version"]}, image ${imageSize}px ${info["image_type"]})")
+        headUnitConnected = true
         main.post { lastSent.clear() }
         main.post {
             if (controller == null || !canPlay()) launcher.launch("head unit connected, Spotify not ready")
@@ -172,6 +188,10 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     @Volatile private var md: MediaMetadataCompat? = null
     @Volatile private var st: PlaybackStateCompat? = null
     @Volatile private var artId: String = ""
+    /** Bumped when the real cover becomes available after we served a fallback (see [retryArt]). */
+    @Volatile private var artRev = 0
+    @Volatile private var artRetrying: String? = null
+    @Volatile private var headUnitConnected = false
 
     private fun isPlaying(): Boolean {
         val s = st?.state ?: return false
@@ -197,7 +217,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
     /** Called on the main thread with every metadata update. Keeps one stable image id per track. */
     private fun updateMetadata(m: MediaMetadataCompat?) {
         md = m
-        if (m == null) { artId = ""; return }
+        if (m == null) { artId = ""; NowPlaying.current = null; return }
         val bmp: Bitmap? = m.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
             ?: m.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
             ?: m.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
@@ -207,6 +227,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         // Spotify's art URI is content://…/spotify%3Aimage%3A<id>?… → use the real image id
         // (App Remote can load it in the size the head unit wants).
         val realId = artUri?.let { RE_IMAGE_ID.find(Uri.decode(it))?.value }
+        val prevArt = artId
         artId = when {
             realId != null -> realId
             // No Spotify id: name our own id after the picture content, so the head unit
@@ -214,7 +235,44 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             bmp != null -> "spotify:image:local" + Integer.toHexString(trackUri().hashCode()) + "_" + contentHash(bmp)
             else -> artUri ?: ""
         }
+        if (artId != prevArt) artRev = 0
+        NowPlaying.current = NowPlaying(
+            m.getString(MediaMetadataCompat.METADATA_KEY_TITLE) ?: "",
+            m.getString(MediaMetadataCompat.METADATA_KEY_ARTIST) ?: "",
+            bmp, isPlaying(),
+        )
         if (bmp != null && artId.isNotEmpty()) images.putBitmap(artId, bmp)
+    }
+
+    /**
+     * The head unit asks for a cover only once per image id. After a cold start App Remote isn't
+     * connected yet and Spotify's session bitmap is still its placeholder, so we may have served
+     * a fallback. Keep trying in the background; once the real image loads, publish the track
+     * again with a new id suffix ("#n") so the head unit fetches it.
+     */
+    private fun retryArt(id: String) {
+        if (artRetrying == id) return
+        artRetrying = id
+        Thread({
+            try {
+                repeat(20) {
+                    Thread.sleep(3000)
+                    if (artId != id || !headUnitConnected) return@Thread
+                    if (images.jpegFinal(id, imageSize).second) {
+                        main.post {
+                            if (artId == id) {
+                                artRev++
+                                log("Real cover loaded → republishing track (image rev $artRev)")
+                                notifyChanged("current_track")
+                            }
+                        }
+                        return@Thread
+                    }
+                }
+            } finally {
+                if (artRetrying == id) artRetrying = null
+            }
+        }, "art-retry").start()
     }
 
     private fun contentHash(b: Bitmap): String {
@@ -225,7 +283,7 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
         return Integer.toHexString(h)
     }
 
-    private fun currentImageId(): String = artId
+    private fun currentImageId(): String = if (artRev > 0 && artId.isNotEmpty()) "$artId#$artRev" else artId
 
     private fun isSaved(): Boolean {
         md?.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING)?.let { r ->
@@ -349,7 +407,9 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             "get_image", "get_thumbnail_image" -> {
                 val size = ((args["width"] ?: args["height"]) as? Number)?.toInt()
                     ?: if (procedure == "get_thumbnail_image") 50 else imageSize
-                val jpeg = images.jpeg(args["id"]?.toString() ?: "", size)
+                val id = (args["id"]?.toString() ?: "").substringBefore('#')
+                val (jpeg, real) = images.jpegFinal(id, size)
+                if (!real && id.isNotEmpty() && id == artId) retryArt(id)
                 return linkedMapOf("height" to size, "image_data" to jpeg, "width" to size)
             }
             "get_recommended_root_items" -> return browseRoot()
@@ -429,6 +489,17 @@ class SpotifyBackend(private val context: Context, private val log: (String) -> 
             tc.play()
             Thread({ remote.ensure() }, "app-remote-connect").start()
         }
+    }
+
+    /** Main thread, before the controller is dropped: bring Spotify back if we are in the car. */
+    private fun spotifyDied() {
+        if (!headUnitConnected) return
+        val wasPlaying = isPlaying()
+        main.postDelayed({
+            if (!headUnitConnected || (controller != null && canPlay())) return@postDelayed
+            if (wasPlaying) pendingPlayUntil = SystemClock.elapsedRealtime() + 180_000
+            launcher.launch("Spotify was closed" + if (wasPlaying) ", resuming" else "")
+        }, 3000)
     }
 
     /** Wakes up Spotify even when it has no session yet (explicit broadcast to its receiver). */
