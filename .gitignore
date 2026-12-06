@@ -29,3 +29,8 @@ __pycache__/
 
 # Third-party SDK (fetched by tools/fetch_spotify_sdk.sh)
 app/libs/*.aar
+
+# Release signing (never commit)
+keystore.properties
+*.jks
+*.keystore

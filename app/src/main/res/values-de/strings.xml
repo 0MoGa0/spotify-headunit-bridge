@@ -105,4 +105,5 @@
     <string name="log_files_sub">Aus. Zum Melden von Problemen einschalten.</string>
     <string name="delete_logs">Log-Dateien löschen</string>
     <string name="logs_deleted">%1$d Dateien gelöscht</string>
+    <string name="share_log">Log teilen</string>
 </resources>

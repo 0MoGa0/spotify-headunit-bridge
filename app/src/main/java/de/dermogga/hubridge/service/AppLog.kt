@@ -40,6 +40,27 @@ object AppLog {
             previous?.uncaughtException(t, e)
         }
         if (fileLoggingEnabled(context)) openFile(context)
+        log("HU Bridge ${appVersion(context)} · ${deviceInfo()}")
+    }
+
+    fun deviceInfo() = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · " +
+        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+
+    fun appVersion(c: Context): String =
+        try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "?" } catch (_: Exception) { "?" }
+
+    /** File to share: the current log file, or (file logging off) the in-memory log written to cache. */
+    @Synchronized
+    fun fileForSharing(c: Context): File {
+        file?.takeIf { it.exists() }?.let { writer?.flush(); return it }
+        val d = File(c.cacheDir, "logs").apply { mkdirs() }
+        val f = File(d, "hubridge_log.txt")
+        f.writeText(
+            "HU Bridge ${appVersion(c)} · ${deviceInfo()}\n" +
+                "(file logging was off: only the log since the app started)\n\n" +
+                lines.joinToString("\n") + "\n"
+        )
+        return f
     }
 
     @Synchronized

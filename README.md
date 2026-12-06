@@ -48,8 +48,8 @@ Not tested yet: podcasts, ads (free accounts). Seeking isn't offered by the Kenw
 ## Problems? Help testing?
 
 Please open an [issue](../../issues) with your head unit model and what happened. A log helps a
-lot: in the app, **Advanced → Save log files**, reproduce the problem, then attach the file
-(path shown in the app). Logs contain your Bluetooth device names and the titles you played; have
+lot: in the app, turn on **Advanced → Save log files**, reproduce the problem, then tap
+**Share log**. Logs contain your Bluetooth device names and the titles you played; have
 a look before posting.
 
 Especially welcome: other head unit models, podcasts, and free (ad-supported) Spotify accounts.
@@ -65,6 +65,15 @@ Spotify app on your phone. Log files are off by default and stay on the phone.
 tools/fetch_spotify_sdk.sh            # Spotify App Remote + Auth SDK (Apache-2.0) into app/libs/
 sdkmanager "platforms;android-37.2"   # compile SDK required by Jetpack Compose
 ./gradlew assembleDebug
+```
+
+Release builds are signed if a `keystore.properties` (gitignored) exists in the project root:
+
+```properties
+storeFile=/path/to/release.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
 ```
 
 How the protocol works: [docs/PROTOCOL.md](docs/PROTOCOL.md). Development notes: [PLAN.md](PLAN.md).

@@ -51,6 +51,7 @@ data class AppState(
     val packageName: String = "",
     val sha1: String = "",
     val logToFile: Boolean = false,
+    val deviceInfo: String = "",
 )
 
 /** Everything the UI can ask the activity to do. */
@@ -75,6 +76,7 @@ interface Actions {
     fun setCustomClientId(id: String?): Boolean
     fun setLogToFile(on: Boolean)
     fun deleteLogs()
+    fun shareLog()
 }
 
 class MainActivity : ComponentActivity(), Actions {
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity(), Actions {
             packageName = packageName,
             sha1 = sha1,
             logToFile = AppLog.fileLoggingEnabled(this),
+            deviceInfo = AppLog.deviceInfo(),
         )
     }
 
@@ -297,6 +300,18 @@ class MainActivity : ComponentActivity(), Actions {
     override fun setLogToFile(on: Boolean) {
         AppLog.setFileLogging(this, on)
         refresh()
+    }
+
+    override fun shareLog() {
+        val f = AppLog.fileForSharing(this)
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.logs", f)
+        startActivity(Intent.createChooser(
+            Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "HU Bridge log ${state.version}")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            getString(R.string.share_log),
+        ))
     }
 
     override fun deleteLogs() {

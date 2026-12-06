@@ -106,4 +106,5 @@
     <string name="log_files_sub">Off. Turn on to report problems.</string>
     <string name="delete_logs">Delete log files</string>
     <string name="logs_deleted">%1$d files deleted</string>
+    <string name="share_log">Share log</string>
 </resources>
